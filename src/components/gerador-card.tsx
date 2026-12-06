@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Download, X } from "lucide-react";
+import { formatarPreco } from "@/lib/moeda";
 
 interface OfertaCard {
   id: string;
@@ -23,7 +24,7 @@ const NOMES_LOJAS: Record<string, string> = {
 };
 
 function brl(v: number) {
-  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
+  return formatarPreco(v);
 }
 
 function quebrarLinhas(ctx: CanvasRenderingContext2D, texto: string, maxWidth: number): string[] {

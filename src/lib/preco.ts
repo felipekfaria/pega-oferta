@@ -10,13 +10,24 @@ export function parseNumeroBR(str: string): number {
 }
 
 /**
- * Frete: leva o valor que vem depois de "frete" na MESMA linha, com ate 4 palavras no meio
- * ("frete R$ 15", "frete: R$ 15", "frete a partir de R$ 12", "(frete para SP R$ 15)").
+ * Euro escrito como "€19,99", "19,99€" ou "19,99 €" (Portugal) vira "R$ 19,99" so pra extracao:
+ * o separador decimal/milhar e igual ao do real, troca so o simbolo. A moeda mostrada pro
+ * usuario final usa moeda.ts, nao esta funcao.
+ */
+function normalizarMoeda(texto: string): string {
+  return texto
+    .replace(/€[ \t]*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)/g, "R$ $1")
+    .replace(/(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)[ \t]*€/g, "R$ $1");
+}
+
+/**
+ * Frete: leva o valor que vem depois de "frete"/"envio"/"portes" na MESMA linha, com ate 4
+ * palavras no meio ("frete R$ 15", "envio: R$ 15", "portes a partir de R$ 12", "(frete para SP R$ 15)").
  * Nao leva quando o frete e gratis/incluso ("frete gratis por R$ 99" e o preco), quando tem
  * pontuacao no meio ("Frete rapido, por R$ 99" e o preco) nem o valor da linha de baixo.
  */
 const FRETE =
-  "frete(?:[ \\t]*[:=-])?(?:[ \\t]+(?!(?:gr[aá]tis|gratuito|free|incluso|inclu[ií]do)(?![A-Za-zÀ-ÿ0-9]))[A-Za-zÀ-ÿ0-9/]+){0,4}[ \\t]*[:=-]?[ \\t]*";
+  "(?:frete|envio|portes)(?:[ \\t]*[:=-])?(?:[ \\t]+(?!(?:gr[aá]tis|gratuito|free|incluso|inclu[ií]do)(?![A-Za-zÀ-ÿ0-9]))[A-Za-zÀ-ÿ0-9/]+){0,4}[ \\t]*[:=-]?[ \\t]*";
 
 /** Valores que nao sao o preco do produto: parcela, frete, minimo de compra, cashback. */
 const VALOR_QUE_NAO_E_PRECO = new RegExp(
@@ -26,11 +37,12 @@ const VALOR_QUE_NAO_E_PRECO = new RegExp(
 
 const RE_VALOR = /R\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/i;
 
-export function extrairPrecos(texto: string): {
+export function extrairPrecos(textoOriginal: string): {
   preco: number;
   precoAntigo: number | null;
   descontoPct: number | null;
 } {
+  const texto = normalizarMoeda(textoOriginal);
   const limpo = texto.replace(VALOR_QUE_NAO_E_PRECO, " ");
   const comDesconto = (preco: number, antigo: number | null) => ({
     preco,

@@ -4,6 +4,7 @@ import { getDbV3, type Cupom } from "@/lib/db-v3";
 import { lerPadraoCupom, resolverLinksLojasComAfiliado } from "@/lib/cupom-padrao-server";
 import { cabecalhosWhatsapp } from "@/lib/segredo-interno";
 import { MSG_MODO_TESTE } from "@/lib/disparador";
+import { simboloMoeda } from "@/lib/moeda";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,7 @@ export async function POST(
   const linkFinal = (body.link_cupom || linksResolvidos[row.loja] || "").trim();
   const validadeLimpa =
     row.validade && !/detectado automaticamente/i.test(row.validade) ? row.validade.trim() : "";
-  const minimoTxt = row.valor_minimo > 0 ? `R$ ${row.valor_minimo.toFixed(0)}` : "";
+  const minimoTxt = row.valor_minimo > 0 ? `${simboloMoeda()} ${row.valor_minimo.toFixed(0)}` : "";
   const arroba = (cfg.arroba_marca || "").trim();
 
   const texto =

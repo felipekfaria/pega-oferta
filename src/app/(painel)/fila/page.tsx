@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Gaveta } from "@/components/ui/gaveta";
 import { ComoFunciona, type GrupoCadastrado } from "@/components/central-grupos";
 import { EsteiraUnica } from "@/components/esteira-unica";
+import { formatarPreco } from "@/lib/moeda";
 import {
   ArrowRight,
   Check,
@@ -59,7 +60,7 @@ type ColunaId = "nova" | "aprovada" | "enviada";
 
 function fmt(v: number) {
   if (!v || v <= 0) return "--";
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return formatarPreco(v);
 }
 
 export default function FilaPage() {

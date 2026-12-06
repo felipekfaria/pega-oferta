@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Gaveta } from "@/components/ui/gaveta";
+import { formatarPreco, simboloMoeda } from "@/lib/moeda";
 import {
   Check,
   Chrome,
@@ -40,7 +41,7 @@ const LOJAS: Record<string, string> = {
 
 function fmt(v: number) {
   if (!v || v <= 0) return "--";
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return formatarPreco(v);
 }
 
 export default function MonitorPage() {
@@ -383,7 +384,7 @@ export default function MonitorPage() {
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-tinta-2">
-              Preco-alvo para disparar alerta (R$) *
+              Preco-alvo para disparar alerta ({simboloMoeda()}) *
             </label>
             <input
               type="text"

@@ -1,3 +1,5 @@
+import { simboloMoeda } from "./moeda.ts";
+
 export interface EstiloLoja {
   nome: string;
   bg: string;
@@ -186,7 +188,7 @@ export function montarLegendaCupom(params: {
   const valLimpa = limparValidadePublica(params.validade || "");
   const minimoTxt =
     params.valorMinimo && params.valorMinimo > 0
-      ? `R$ ${params.valorMinimo.toFixed(0)}`
+      ? `${simboloMoeda()} ${params.valorMinimo.toFixed(0)}`
       : "";
 
   const linhas = (params.template || PADRAO_CUPOM_INICIAL.templateMensagem).split("\n");
@@ -363,7 +365,7 @@ export async function renderizarArteCupomPng(params: {
   const validadeReal = limparValidadePublica(params.validade || "");
   const extras = [
     params.valorMinimo && params.valorMinimo > 0
-      ? `Pedido mínimo R$ ${params.valorMinimo.toFixed(0)}`
+      ? `Pedido mínimo ${simboloMoeda()} ${params.valorMinimo.toFixed(0)}`
       : null,
     validadeReal || null,
   ]

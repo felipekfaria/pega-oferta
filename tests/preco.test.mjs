@@ -39,6 +39,14 @@ const casos = [
 
   // Minimo de compra do frete gratis nao e preco
   ["Fone R$ 59,90 (frete grátis acima de R$ 79)", 59.9, null],
+
+  // Euro (Portugal): prefixo, sufixo colado e sufixo com espaço
+  ["Fone €99,90 ou 10x de €19,99", 99.9, null],
+  ["Fone 99,90€", 99.9, null],
+  ["Fone 99,90 €", 99.9, null],
+  ["De €299,90 por €199,90", 199.9, 299.9],
+  ["Fone 99,90 € + portes 12,00 €", 99.9, null],
+  ["Fone 99,90 € + envio a partir de 12,00 €", 99.9, null],
 ];
 
 for (const [mensagem, preco, precoAntigo] of casos) {

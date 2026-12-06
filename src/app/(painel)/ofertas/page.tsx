@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Gaveta } from "@/components/ui/gaveta";
 import { GeradorCardModal } from "@/components/gerador-card";
+import { formatarPreco } from "@/lib/moeda";
 import {
   AlertTriangle,
   Check,
@@ -60,7 +61,7 @@ const LOJAS: Record<string, string> = {
 };
 
 function brl(v: number) {
-  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
+  return formatarPreco(v);
 }
 
 export default function OfertasPage() {

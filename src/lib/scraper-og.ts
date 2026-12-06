@@ -92,6 +92,8 @@ export async function extrairMetadadosUrl(urlStr: string): Promise<MetadadosProd
       /<meta[^>]+itemprop=["']price["'][^>]+content=["']([^"']+)["']/i,
       /"(?:lowPrice|price)"\s*:\s*"?(\d+(?:[.,]\d{1,2})?)"?/i,
       /R\$\s*([\d.]+,\d{2})/i,
+      /€\s*([\d.]+,\d{2})/i,
+      /([\d.]+,\d{2})\s*€/i,
     ];
 
     let precoAtual = 0;

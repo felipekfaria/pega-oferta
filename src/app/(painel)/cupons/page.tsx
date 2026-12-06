@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
 import { Gaveta } from "@/components/ui/gaveta";
+import { simboloMoeda } from "@/lib/moeda";
 import {
   ESTILOS_LOJA,
   PADRAO_CUPOM_INICIAL,
@@ -456,7 +457,7 @@ export default function CuponsPage() {
 
                   {(c.valor_minimo > 0 || valLimpa) && (
                     <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-[11px] text-tinta-3">
-                      {c.valor_minimo > 0 && <span>Min. R$ {c.valor_minimo.toFixed(0)}</span>}
+                      {c.valor_minimo > 0 && <span>Min. {simboloMoeda()} {c.valor_minimo.toFixed(0)}</span>}
                       {valLimpa && <span>· {valLimpa}</span>}
                     </div>
                   )}
@@ -866,13 +867,13 @@ export default function CuponsPage() {
             <input
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
-              placeholder="Ex: R$ 20 OFF acima de R$ 150"
+              placeholder={`Ex: ${simboloMoeda()} 20 OFF acima de ${simboloMoeda()} 150`}
               className="campo"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-tinta-2">Mínimo (R$)</label>
+              <label className="mb-1 block text-xs font-semibold text-tinta-2">Mínimo ({simboloMoeda()})</label>
               <input
                 type="number"
                 value={valorMin}

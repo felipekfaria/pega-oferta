@@ -9,6 +9,7 @@ import { ImageResponse } from "next/og";
 import sharp from "sharp";
 import { getDb, type Oferta } from "./db";
 import { fetchSeguro } from "./rede-segura";
+import { formatarPreco as reais } from "./moeda.ts";
 
 export type PosicaoLogo = "esquerda" | "centro" | "direita";
 /** Cartao: foto num cartao branco. Vitrine: foto grande e faixa colorida com o preco. Etiqueta: preco numa etiqueta inclinada. */
@@ -130,10 +131,6 @@ async function fotoDoProduto(url: string): Promise<string> {
   } catch {
     return "";
   }
-}
-
-function reais(v: number) {
-  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v).replace(/\u00a0/g, " ");
 }
 
 const cacheLogo = new Map<string, string>();

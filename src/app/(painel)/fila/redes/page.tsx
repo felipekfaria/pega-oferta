@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { botao, botaoForte, reais } from "@/components/redes/comum";
+import { simboloMoeda } from "@/lib/moeda";
 
 type Nivel = "tudo" | "boas" | "bombas" | "personalizado";
 
@@ -302,8 +303,8 @@ export default function RegrasDasRedesPage() {
           <Secao titulo="Preço e desconto" texto="Deixe 0 para não limitar.">
             <div className="grid gap-4 sm:grid-cols-3">
               <Numero rotulo="Desconto mínimo" valor={regras.desconto_min} onChange={(v) => mudar("desconto_min", v)} sufixo="%" max={95} />
-              <Numero rotulo="Preço mínimo" valor={regras.preco_min} onChange={(v) => mudar("preco_min", v)} prefixo="R$" />
-              <Numero rotulo="Preço máximo" valor={regras.preco_max} onChange={(v) => mudar("preco_max", v)} prefixo="R$" />
+              <Numero rotulo="Preço mínimo" valor={regras.preco_min} onChange={(v) => mudar("preco_min", v)} prefixo={simboloMoeda()} />
+              <Numero rotulo="Preço máximo" valor={regras.preco_max} onChange={(v) => mudar("preco_max", v)} prefixo={simboloMoeda()} />
             </div>
           </Secao>
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { formatarPreco } from "@/lib/moeda";
 
 export interface OfertaResumoItem {
   id: string;
@@ -27,12 +28,6 @@ const LOGOS_LOJA: Record<string, string> = {
   awin: "/logos/magalu.png",
 };
 
-function formatarPreco(v: number): string {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  }).format(v);
-}
 
 function tempoRelativo(iso: string): string {
   const ts = Date.parse(iso);

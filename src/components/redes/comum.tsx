@@ -160,9 +160,7 @@ export function quando(iso: string | null) {
   return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 }
 
-export function reais(v: number) {
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
+export { formatarPreco as reais } from "@/lib/moeda";
 
 export function Interruptor({
   ligado,

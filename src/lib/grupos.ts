@@ -9,6 +9,7 @@ import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 const PREFIXO_REDE = "buffer:";
 import { detectarLoja, ehLojaOficial, linkDeLojaOficial, type LojaOficial } from "./afiliado";
 import { formatarMensagemOferta } from "./parser";
+import { simboloMoeda } from "./moeda.ts";
 
 /** manual: a fila do grupo enche sozinha e voce manda. auto: manda sozinho no ritmo do grupo. */
 export type ModoGrupo = "manual" | "auto";
@@ -426,8 +427,8 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
   if (!(o.preco > 0) && !o.cupom) return "Sem preço";
   const desconto = Number(o.desconto_pct) || 0;
   if (g.desconto_min > 0 && desconto < g.desconto_min) return `Desconto ${desconto}% (mínimo ${g.desconto_min}%)`;
-  if (g.preco_min > 0 && o.preco < g.preco_min) return `Abaixo de R$ ${g.preco_min}`;
-  if (g.preco_max > 0 && o.preco > g.preco_max) return `Acima de R$ ${g.preco_max}`;
+  if (g.preco_min > 0 && o.preco < g.preco_min) return `Abaixo de ${simboloMoeda()} ${g.preco_min}`;
+  if (g.preco_max > 0 && o.preco > g.preco_max) return `Acima de ${simboloMoeda()} ${g.preco_max}`;
   if (regras && regras.nota_min > 0) {
     const { nota } = notaOferta(o);
     if (nota < regras.nota_min) return `Nota ${nota} (mínimo ${regras.nota_min})`;

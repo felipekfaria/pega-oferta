@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, Plus, Search } from "lucide-react";
 import { Gaveta } from "@/components/ui/gaveta";
+import { formatarPreco, simboloMoeda } from "@/lib/moeda";
 
 // Central de grupos no jeito do WhatsApp: lista de grupos a esquerda, "conversa" do grupo a direita.
 // A conversa mostra as ofertas como mensagens: as que ja foram e as proximas a sair.
@@ -99,7 +100,7 @@ function horaCurta(iso: string) {
 }
 
 function moeda(v: number) {
-  return v > 0 ? v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "";
+  return v > 0 ? formatarPreco(v) : "";
 }
 
 /** *negrito*, _italico_, ~riscado~ e links, como o WhatsApp mostra. */
@@ -183,7 +184,7 @@ function resumoDoGrupo(g: GrupoCadastrado, nomeNicho: (id: string) => string) {
   const partes = [nicho];
   if (g.desconto_min > 0) partes.push(`a partir de ${g.desconto_min}% de desconto`);
   if (g.preco_min > 0 || g.preco_max > 0)
-    partes.push(g.preco_max > 0 ? `de R$ ${g.preco_min || 0} a R$ ${g.preco_max}` : `a partir de R$ ${g.preco_min}`);
+    partes.push(g.preco_max > 0 ? `de ${simboloMoeda()} ${g.preco_min || 0} a ${simboloMoeda()} ${g.preco_max}` : `a partir de ${simboloMoeda()} ${g.preco_min}`);
   partes.push(`${g.por_ciclo} a cada ${g.intervalo_envio_min} min`);
   return partes.join(" · ");
 }
@@ -878,7 +879,7 @@ function Configurar(props: {
               %
             </label>
             <label className="flex flex-wrap items-center gap-2">
-              Preço entre R$
+              Preço entre {simboloMoeda()}
               <input
                 type="number"
                 min={0}
@@ -888,7 +889,7 @@ function Configurar(props: {
                 onChange={(e) => setF({ ...f, preco_min: numero(e.target.value) })}
                 className="campo !h-11 !w-24 text-center text-[15px]"
               />
-              e R$
+              e {simboloMoeda()}
               <input
                 type="number"
                 min={0}

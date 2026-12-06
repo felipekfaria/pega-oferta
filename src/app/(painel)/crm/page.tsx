@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Gaveta } from "@/components/ui/gaveta";
+import { formatarPreco, simboloMoeda } from "@/lib/moeda";
 import {
   Check,
   MessageCircle,
@@ -49,7 +50,7 @@ function corAvatar(nome: string) {
 }
 
 function brl(v: number) {
-  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
+  return formatarPreco(v);
 }
 
 export default function CrmPage() {
@@ -362,7 +363,7 @@ export default function CrmPage() {
             <input required value={desejo} onChange={(e) => setDesejo(e.target.value)} placeholder="Ex: SSD 1TB ou Air Fryer" className="campo" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-tinta-2">Preço máximo (R$)</label>
+            <label className="mb-1 block text-xs font-semibold text-tinta-2">Preço máximo ({simboloMoeda()})</label>
             <input type="number" value={precoMax} onChange={(e) => setPrecoMax(e.target.value)} placeholder="350" className="campo" />
           </div>
           <button

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Check, MessageSquareText, Save, Sparkles } from "lucide-react";
+import { simboloMoeda } from "@/lib/moeda";
 
 interface Props {
   marcaId: string;
@@ -13,12 +14,12 @@ interface Props {
 const VARIAVEIS: Array<{ chave: string; label: string; exemplo: string }> = [
   { chave: "{{titulo}}", label: "Título", exemplo: "Fone JBL Tune 520BT Bluetooth" },
   { chave: "{{loja}}", label: "Loja", exemplo: "Amazon" },
-  { chave: "{{bloco_preco}}", label: "Bloco Preço", exemplo: "De ~R$ 299,00~ por *R$ 179,90* (-40%)" },
-  { chave: "{{preco}}", label: "Preço atual", exemplo: "R$ 179,90" },
-  { chave: "{{preco_antigo}}", label: "Preço antigo", exemplo: "R$ 299,00" },
+  { chave: "{{bloco_preco}}", label: "Bloco Preço", exemplo: `De ~${simboloMoeda()} 299,00~ por *${simboloMoeda()} 179,90* (-40%)` },
+  { chave: "{{preco}}", label: "Preço atual", exemplo: `${simboloMoeda()} 179,90` },
+  { chave: "{{preco_antigo}}", label: "Preço antigo", exemplo: `${simboloMoeda()} 299,00` },
   { chave: "{{desconto}}", label: "Desconto %", exemplo: "40%" },
-  { chave: "{{economia}}", label: "Economia R$", exemplo: "R$ 119,10" },
-  { chave: "{{parcelas}}", label: "Parcelas", exemplo: "10x de R$ 17,99 sem juros" },
+  { chave: "{{economia}}", label: "Economia", exemplo: `${simboloMoeda()} 119,10` },
+  { chave: "{{parcelas}}", label: "Parcelas", exemplo: `10x de ${simboloMoeda()} 17,99 sem juros` },
   { chave: "{{bloco_cupom}}", label: "Bloco Cupom", exemplo: "🏷️ Cupom: `JBL15`" },
   { chave: "{{cupom}}", label: "Só o código", exemplo: "JBL15" },
   { chave: "{{link}}", label: "Link afiliado", exemplo: "https://amzn.to/pega-oferta" },
@@ -49,12 +50,12 @@ function renderPreview(template: string, comCupom: boolean, marcaNome: string): 
   const mapa: Record<string, string> = {
     "{{titulo}}": "Fone JBL Tune 520BT Bluetooth 57h",
     "{{loja}}": "Amazon",
-    "{{bloco_preco}}": "De ~R$ 299,00~ por *R$ 179,90* (-40%)",
-    "{{preco}}": "R$ 179,90",
-    "{{preco_antigo}}": "R$ 299,00",
+    "{{bloco_preco}}": `De ~${simboloMoeda()} 299,00~ por *${simboloMoeda()} 179,90* (-40%)`,
+    "{{preco}}": `${simboloMoeda()} 179,90`,
+    "{{preco_antigo}}": `${simboloMoeda()} 299,00`,
     "{{desconto}}": "40%",
-    "{{economia}}": "R$ 119,10",
-    "{{parcelas}}": "10x de R$ 17,99 sem juros",
+    "{{economia}}": `${simboloMoeda()} 119,10`,
+    "{{parcelas}}": `10x de ${simboloMoeda()} 17,99 sem juros`,
     "{{bloco_cupom}}": comCupom ? "🏷️ Cupom: `JBL15`" : "",
     "{{cupom}}": comCupom ? "JBL15" : "",
     "{{link}}": "https://www.amazon.com.br/dp/B0C1.../?tag=seucanal-20",

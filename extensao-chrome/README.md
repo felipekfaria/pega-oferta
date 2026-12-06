@@ -10,3 +10,5 @@ Capture qualquer oferta direto da pagina da Amazon, Mercado Livre, Shopee, AliEx
 5. Abra qualquer produto em uma loja, clique no icone da extensao, cole o token no campo **Token de API** (fica salvo) e escolha **Salvar no catalogo** ou **Salvar e Disparar**.
 
 Painel numa VPS com dominio? Troque o **Servidor** para `https://seu-dominio` e aceite o pedido de permissao do Chrome (a extensao so pede acesso a esse endereco).
+
+Grupo em Portugal com Amazon.es? Troque o seletor de moeda (ao lado do campo Preco) para **€**: a extensao detecta o preco em euro na pagina e monta a mensagem com o simbolo certo.

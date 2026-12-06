@@ -3,13 +3,14 @@ import type { Marca, Oferta } from "@/lib/db";
 import { getDbV3, type CrmContato } from "@/lib/db-v3";
 import { emModoTeste, motivoBloqueioLink, MSG_MODO_TESTE } from "@/lib/disparador";
 import { cabecalhosWhatsapp } from "@/lib/segredo-interno";
+import { simboloMoeda } from "@/lib/moeda";
 
 export const dynamic = "force-dynamic";
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
 
 function textoDoAviso(contato: CrmContato, oferta: Oferta): string {
   const primeiroNome = contato.nome.trim().split(/\s+/)[0] || "";
-  const preco = oferta.preco > 0 ? `R$ ${oferta.preco.toFixed(2).replace(".", ",")}` : "";
+  const preco = oferta.preco > 0 ? `${simboloMoeda()} ${oferta.preco.toFixed(2).replace(".", ",")}` : "";
   return [
     `Oi${primeiroNome ? `, ${primeiroNome}` : ""}! Apareceu o que você pediu:`,
     "",

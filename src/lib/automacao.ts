@@ -7,6 +7,7 @@ import { triarTodos } from "./grupos";
 import { extrairMetadadosUrl } from "./scraper-og";
 import { converterLinkAfiliado, detectarLoja, extrairHashDedup } from "./afiliado";
 import { finalizarLinkAfiliado } from "./shopee-api";
+import { simboloMoeda } from "./moeda.ts";
 
 export interface ResultadoMonitor {
   monitor_id: string;
@@ -96,7 +97,7 @@ export async function checarMonitor(monitorId: string): Promise<ResultadoMonitor
           precoDetectado,
           desconto,
           imagem,
-          `[Monitor de Preco] ${titulo} atingiu R$ ${precoDetectado.toFixed(2)} (alvo R$ ${monitor.preco_alvo.toFixed(2)})`,
+          `[Monitor de Preco] ${titulo} atingiu ${simboloMoeda()} ${precoDetectado.toFixed(2)} (alvo ${simboloMoeda()} ${monitor.preco_alvo.toFixed(2)})`,
           agora
         );
       }

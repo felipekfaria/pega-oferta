@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { formatarPreco } from "@/lib/moeda";
 
 // A esteira inteira numa tela so: Chegaram -> Na fila -> Enviadas, e ao lado o que nao combinou.
 // Mostra todos os grupos juntos ou um grupo so.
@@ -48,7 +49,7 @@ const ROTULO_DESTINO: Record<Status, string> = {
 };
 
 function moeda(v: number) {
-  return v > 0 ? v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "";
+  return v > 0 ? formatarPreco(v) : "";
 }
 
 function quando(iso: string) {

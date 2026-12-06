@@ -572,9 +572,4 @@ export function linkComTagDoUsuario(
   return false;
 }
 
-export function formatarMoeda(valor: number): string {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  }).format(valor);
-}
+export { formatarPreco as formatarMoeda } from "./moeda.ts";
