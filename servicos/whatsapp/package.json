@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "^7.0.0-rc.2",
+    "@whiskeysockets/baileys": "^7.1.0",
     "pino": "^9.7.0",
     "qrcode": "^1.5.4",
     "zod": "^3.25.0"
@@ -19,5 +19,11 @@
     "@types/qrcode": "^1.5.5",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true,
+    "protobufjs@7.6.6": true,
+    "@whiskeysockets/baileys@7.1.0": true
   }
 }
