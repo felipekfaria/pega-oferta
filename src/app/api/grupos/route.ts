@@ -76,6 +76,8 @@ export async function PATCH(req: Request) {
     preco_min: n("preco_min"),
     preco_max: n("preco_max"),
     ativo: typeof body.ativo === "boolean" ? body.ativo : undefined,
+    arte_whatsapp: body.arte_whatsapp === "gerada" || body.arte_whatsapp === "original" ? body.arte_whatsapp : undefined,
+    arte_rede: body.arte_rede === "gerada" || body.arte_rede === "original" ? body.arte_rede : undefined,
   });
   if (!grupo) return NextResponse.json({ ok: false, erro: "Grupo nao encontrado." }, { status: 404 });
   return NextResponse.json({ ok: true, grupo });

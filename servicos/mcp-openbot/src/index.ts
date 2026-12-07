@@ -128,16 +128,21 @@ const handler = createMcpHandler(() => {
     "gerar_arte_oferta",
     {
       description:
-        "Gera a arte de story (1080x1920, JPEG) de uma oferta existente, sem publicar nada. " +
-        "Use um oferta_id devolvido por listar_ofertas.",
-      inputSchema: z.object({ oferta_id: z.string().describe("id da oferta, ex.: ofr_abc123") }),
+        "Gera a arte (JPEG) de uma oferta existente, sem publicar nada. 'formato' e opcional: " +
+        "'vertical' (1080x1920, Story do Instagram — padrao, se nao informar) ou 'quadrado' " +
+        "(1080x1080, mesma identidade usada no WhatsApp e no Facebook). Use um oferta_id devolvido " +
+        "por listar_ofertas.",
+      inputSchema: z.object({
+        oferta_id: z.string().describe("id da oferta, ex.: ofr_abc123"),
+        formato: z.enum(["vertical", "quadrado"]).optional().describe("vertical (padrao) ou quadrado"),
+      }),
     },
-    async ({ oferta_id }: { oferta_id: string }) => {
+    async ({ oferta_id, formato }: { oferta_id: string; formato?: "vertical" | "quadrado" }) => {
       try {
         const res = await chamarPegaOferta("/api/v1/arte", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ oferta_id }),
+          body: JSON.stringify({ oferta_id, ...(formato ? { formato } : {}) }),
         });
         if (!res.ok) {
           const corpo = await res.json().catch(() => null);

@@ -41,6 +41,8 @@ export interface Destino {
   erros_hoje: number;
   ultimo: string | null;
   fila: number;
+  /** So vale para Facebook: usa a arte gerada (1080x1080) em vez da foto original do produto. */
+  arte_rede: boolean;
 }
 
 export interface Conta {

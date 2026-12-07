@@ -254,6 +254,17 @@ export function AbaCanais({
                           </span>
                           {d.fila > 0 && <span className="num block text-[11px] text-tinta-3">{`${d.fila} na fila`}</span>}
                         </span>
+                        {c.rede === "facebook" && (
+                          <span className="ml-2 flex items-center gap-2 border-l border-linha pl-2">
+                            <Interruptor
+                              ligado={d.arte_rede}
+                              rotulo={`Arte personalizada em ${c.nome}`}
+                              desativado={ocupado === `auto${c.id}`}
+                              onChange={(v) => ajustarDestino(d, { arte_rede: v ? "gerada" : "original" })}
+                            />
+                            <span className="text-xs text-tinta-2">Arte</span>
+                          </span>
+                        )}
                       </>
                     ) : porque ? (
                       <span className="truncate text-xs text-tinta-3">{porque}</span>

@@ -15,9 +15,10 @@ const EXEMPLO = {
 
 /** Previa da arte do story com o modelo da tela (salvo ou nao), numa oferta real da fila. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { modelo?: unknown; oferta_id?: string };
+  const body = (await req.json().catch(() => ({}))) as { modelo?: unknown; oferta_id?: string; formato?: "vertical" | "quadrado" };
   const r = body.modelo === undefined ? { modelo: lerModeloArte() } : validarModelo(body.modelo);
   if ("erro" in r) return Response.json({ erro: r.erro }, { status: 400 });
+  const formato = body.formato === "quadrado" ? "quadrado" : "vertical";
 
   const db = getDb();
   const oferta = (
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
   ) as Oferta | undefined;
 
   try {
-    const jpeg = await gerarArteStory(oferta || EXEMPLO, r.modelo);
+    const jpeg = await gerarArteStory(oferta || EXEMPLO, r.modelo, formato);
     return new Response(new Uint8Array(jpeg), {
       headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store" },
     });

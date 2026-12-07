@@ -33,6 +33,10 @@ export interface GrupoAuto {
   ativo: boolean;
   ultimo_envio: string;
   criado_em: string;
+  /** Imagem enviada no WhatsApp: a foto original do produto ou a arte gerada (1080x1080). */
+  arte_whatsapp: "original" | "gerada";
+  /** Imagem publicada no Facebook (Buffer): a foto original do produto ou a arte gerada (1080x1080, mesma identidade do WhatsApp). */
+  arte_rede: "original" | "gerada";
 }
 
 interface LinhaGrupo {
@@ -50,6 +54,8 @@ interface LinhaGrupo {
   ativo: number;
   ultimo_envio: string;
   criado_em: string;
+  arte_whatsapp: string;
+  arte_rede: string;
 }
 
 /** Status de uma oferta na esteira de UM grupo. */
@@ -80,6 +86,8 @@ export function getDbGrupos() {
     "ALTER TABLE grupos_auto ADD COLUMN preco_max REAL NOT NULL DEFAULT 0",
     "ALTER TABLE grupos_auto ADD COLUMN intervalo_envio_min INTEGER NOT NULL DEFAULT 5",
     "ALTER TABLE grupos_auto ADD COLUMN ultimo_envio TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE grupos_auto ADD COLUMN arte_whatsapp TEXT NOT NULL DEFAULT 'original'",
+    "ALTER TABLE grupos_auto ADD COLUMN arte_rede TEXT NOT NULL DEFAULT 'original'",
   ]) {
     try {
       db.exec(sql);
@@ -233,6 +241,8 @@ function paraGrupo(l: LinhaGrupo): GrupoAuto {
     ativo: Boolean(l.ativo),
     ultimo_envio: l.ultimo_envio || "",
     criado_em: l.criado_em,
+    arte_whatsapp: l.arte_whatsapp === "gerada" ? "gerada" : "original",
+    arte_rede: l.arte_rede === "gerada" ? "gerada" : "original",
   };
 }
 
@@ -275,6 +285,8 @@ export function atualizarGrupo(
       | "preco_min"
       | "preco_max"
       | "ativo"
+      | "arte_whatsapp"
+      | "arte_rede"
     >
   >
 ): GrupoAuto | null {
@@ -301,10 +313,12 @@ export function atualizarGrupo(
     preco_min: num(parcial.preco_min ?? atual.preco_min, atual.preco_min),
     preco_max: num(parcial.preco_max ?? atual.preco_max, atual.preco_max),
     ativo: parcial.ativo !== undefined ? parcial.ativo : atual.ativo,
+    arte_whatsapp: parcial.arte_whatsapp === "gerada" || parcial.arte_whatsapp === "original" ? parcial.arte_whatsapp : atual.arte_whatsapp,
+    arte_rede: parcial.arte_rede === "gerada" || parcial.arte_rede === "original" ? parcial.arte_rede : atual.arte_rede,
   };
   db.prepare(
     `UPDATE grupos_auto SET nome = ?, instancia = ?, nichos = ?, modo = ?, desconto_min = ?, por_ciclo = ?,
-       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ? WHERE jid = ?`
+       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ?, arte_whatsapp = ?, arte_rede = ? WHERE jid = ?`
   ).run(
     novo.nome,
     novo.instancia,
@@ -317,6 +331,8 @@ export function atualizarGrupo(
     novo.preco_min,
     novo.preco_max,
     Number(novo.ativo),
+    novo.arte_whatsapp,
+    novo.arte_rede,
     jid
   );
   if (parcial.nichos !== undefined) ligarFontesDosNichos(novo.nichos);

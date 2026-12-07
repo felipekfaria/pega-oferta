@@ -5,6 +5,7 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
+import { imagemParaBuffer } from "./arte-whatsapp";
 import { textoParaRede } from "./texto-redes";
 
 const API = "https://api.buffer.com";
@@ -260,7 +261,8 @@ export async function publicarOfertaNoBuffer(
   canalId: string,
   rede: string,
   oferta: Oferta,
-  mensagem: string
+  mensagem: string,
+  usarArte = false
 ): Promise<{ ok: boolean; detalhe: string }> {
   try {
     if (!(rede in REDES_BUFFER)) return { ok: false, detalhe: `O pega ainda não publica em ${rede} pelo Buffer.` };
@@ -275,8 +277,12 @@ export async function publicarOfertaNoBuffer(
       input.metadata = { instagram: { type: "story", shouldShareToFeed: false } };
     } else {
       input.text = textoParaRede(rede, oferta, mensagem);
-      if (/^https:\/\//i.test(oferta.imagem_url || "")) input.assets = [{ image: { url: oferta.imagem_url } }];
       if (rede === "facebook") input.metadata = { facebook: { type: "post" } };
+      // Facebook com arte ligada: mesma arte quadrada e identidade do WhatsApp. Erro na geracao
+      // cai sozinho pra foto original (ver lib/arte-whatsapp), sem travar a publicacao.
+      const imagem = rede === "facebook" && usarArte ? await imagemParaBuffer(oferta, true) : { url: oferta.imagem_url };
+      if (imagem.jpeg) input.assets = [{ image: { id: await subirImagem(conta, imagem.jpeg) } }];
+      else if (/^https:\/\//i.test(imagem.url || "")) input.assets = [{ image: { url: imagem.url } }];
     }
 
     const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input });

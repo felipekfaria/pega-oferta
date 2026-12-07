@@ -27,6 +27,7 @@ export interface GrupoCadastrado {
   postadas_hoje: number;
   na_fila: number;
   descartadas: number;
+  arte_whatsapp: "original" | "gerada";
 }
 
 export interface GrupoWhatsapp {
@@ -802,10 +803,34 @@ function Configurar(props: {
   const { grupo, nichos } = props;
   const [f, setF] = useState(grupo);
   const [salvando, setSalvando] = useState(false);
+  const [previaArte, setPreviaArte] = useState("");
+  const [gerandoPrevia, setGerandoPrevia] = useState(false);
+  const previaUrlRef = useRef("");
 
   useEffect(() => {
-    if (props.aberto) setF(grupo);
+    if (props.aberto) {
+      setF(grupo);
+      setPreviaArte("");
+    }
   }, [props.aberto, grupo]);
+
+  async function gerarPreviaArte() {
+    setGerandoPrevia(true);
+    try {
+      const r = await fetch("/api/buffer/previa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ formato: "quadrado" }),
+      });
+      if (!r.ok) return;
+      const url = URL.createObjectURL(await r.blob());
+      if (previaUrlRef.current) URL.revokeObjectURL(previaUrlRef.current);
+      previaUrlRef.current = url;
+      setPreviaArte(url);
+    } finally {
+      setGerandoPrevia(false);
+    }
+  }
 
   const lojasMarcadas = f.lojas.length ? f.lojas : LOJAS.map((l) => l.id);
   const numero = (v: string) => (v === "" ? 0 : Math.max(0, Number(v) || 0));
@@ -826,6 +851,7 @@ function Configurar(props: {
             por_ciclo: Math.max(1, f.por_ciclo),
             intervalo_envio_min: Math.max(1, f.intervalo_envio_min),
             instancia: f.instancia,
+            arte_whatsapp: f.arte_whatsapp,
           });
           setSalvando(false);
         }}
@@ -955,8 +981,54 @@ function Configurar(props: {
           </label>
         </Pergunta>
 
+        <Pergunta
+          numero={4}
+          titulo="Imagem enviada"
+          ajuda="A arte usa a identidade (logo, cor, @, chamada) configurada em Outras Redes → Arte do Story."
+        >
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={f.arte_whatsapp !== "gerada"}
+                onClick={() => setF({ ...f, arte_whatsapp: "original" })}
+                className={`h-11 rounded-[10px] border text-sm font-semibold transition ${
+                  f.arte_whatsapp !== "gerada" ? "border-tinta bg-tinta text-superficie" : "border-linha-forte text-tinta hover:bg-rebaixo"
+                }`}
+              >
+                Foto original
+              </button>
+              <button
+                type="button"
+                aria-pressed={f.arte_whatsapp === "gerada"}
+                onClick={() => setF({ ...f, arte_whatsapp: "gerada" })}
+                className={`h-11 rounded-[10px] border text-sm font-semibold transition ${
+                  f.arte_whatsapp === "gerada" ? "border-tinta bg-tinta text-superficie" : "border-linha-forte text-tinta hover:bg-rebaixo"
+                }`}
+              >
+                Arte personalizada
+              </button>
+            </div>
+            {f.arte_whatsapp === "gerada" && (
+              <div>
+                <button
+                  type="button"
+                  disabled={gerandoPrevia}
+                  onClick={gerarPreviaArte}
+                  className="h-9 rounded-full border border-linha-forte px-4 text-sm font-semibold text-tinta hover:bg-rebaixo disabled:opacity-50"
+                >
+                  {gerandoPrevia ? "Gerando..." : previaArte ? "Gerar outra prévia" : "Ver prévia"}
+                </button>
+                {previaArte && (
+                  <img src={previaArte} alt="Prévia da arte quadrada" className="mt-3 h-64 w-64 rounded-[12px] border border-linha object-cover" />
+                )}
+              </div>
+            )}
+          </div>
+        </Pergunta>
+
         {props.numerosDoGrupo.length > 1 && (
-          <Pergunta numero={4} titulo="Por qual WhatsApp enviar?" ajuda="Este grupo está em mais de um número seu.">
+          <Pergunta numero={5} titulo="Por qual WhatsApp enviar?" ajuda="Este grupo está em mais de um número seu.">
             <div className="space-y-2">
               {props.numerosDoGrupo.map((n) => (
                 <label

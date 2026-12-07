@@ -56,6 +56,7 @@ function destinos() {
       rede: g.instancia,
       automatico: g.modo === "auto",
       intervalo_min: g.intervalo_envio_min,
+      arte_rede: g.arte_rede === "gerada",
       hoje: numeros.get(g.jid)?.hoje || 0,
       erros_hoje: numeros.get(g.jid)?.erros_hoje || 0,
       ultimo: numeros.get(g.jid)?.ultimo || null,

@@ -13,6 +13,7 @@ import { linkComTagDoUsuario, linkDeLojaOficial } from "./afiliado";
 import { credenciaisShopee } from "./shopee-api";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { PREFIXO_BUFFER, publicarOfertaNoBuffer } from "./buffer";
+import { imagemParaWhatsapp } from "./arte-whatsapp";
 
 export interface ResultadoDisparo {
   ok: boolean;
@@ -466,7 +467,9 @@ export async function dispararOfertaEmGrupos(
     }
     const viaBuffer = destino.startsWith(PREFIXO_BUFFER);
     // Rastreamento: o link sai com a identificacao deste destino (tag, etiqueta, sub-ID)
-    const infoDestino = db.prepare("SELECT nome, instancia FROM grupos_auto WHERE jid = ?").get(destino) as { nome: string; instancia: string } | undefined;
+    const infoDestino = db.prepare("SELECT nome, instancia, arte_whatsapp, arte_rede FROM grupos_auto WHERE jid = ?").get(destino) as
+      | { nome: string; instancia: string; arte_whatsapp: string; arte_rede: string }
+      | undefined;
     const urlCanal = await linkDoDestino(oferta, destino, infoDestino?.nome || "", viaBuffer ? infoDestino?.instancia || "" : "whatsapp");
     const ofertaCanal = urlCanal === oferta.url_afiliado ? oferta : { ...oferta, url_afiliado: urlCanal };
     const mensagemCanal =
@@ -492,8 +495,8 @@ export async function dispararOfertaEmGrupos(
     enviosGrupoRecentes.set(chave, agora);
     // Outras redes (Buffer): a rede do canal fica salva no destino da esteira (campo instancia)
     if (viaBuffer) {
-      const rede = (db.prepare("SELECT instancia FROM grupos_auto WHERE jid = ?").get(destino) as { instancia: string } | undefined)?.instancia || "";
-      const r = await publicarOfertaNoBuffer(destino.slice(PREFIXO_BUFFER.length), rede, ofertaCanal, mensagemCanal);
+      const rede = infoDestino?.instancia || "";
+      const r = await publicarOfertaNoBuffer(destino.slice(PREFIXO_BUFFER.length), rede, ofertaCanal, mensagemCanal, infoDestino?.arte_rede === "gerada");
       if (r.ok) usados++;
       else enviosGrupoRecentes.delete(chave);
       resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });
@@ -503,6 +506,9 @@ export async function dispararOfertaEmGrupos(
       continue;
     }
     try {
+      // Arte gerada (quadrada) ou foto original, conforme a escolha do grupo; erro na geracao
+      // cai pra foto original sozinho, sem travar o envio (ver lib/arte-whatsapp).
+      const imagem = await imagemParaWhatsapp(ofertaCanal, infoDestino?.arte_whatsapp === "gerada");
       const res = await fetch(`${WA_URL}/enviar`, {
         method: "POST",
         // O servico espera ate 25s uma reconexao e 60s o envio: passou disso, algo travou
@@ -512,7 +518,7 @@ export async function dispararOfertaEmGrupos(
           destino,
           texto: mensagemCanal,
           ...(opcoes.instancia ? { instancia: opcoes.instancia } : {}),
-          ...(oferta.imagem_url ? { imagem_url: oferta.imagem_url } : {}),
+          ...(imagem.base64 ? { imagem_base64: imagem.base64 } : imagem.url ? { imagem_url: imagem.url } : {}),
         }),
       });
       const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string };

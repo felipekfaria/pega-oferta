@@ -158,8 +158,15 @@ async function logoPronto(logo: string, altura: number): Promise<string> {
 
 type DadosArte = Pick<Oferta, "titulo" | "loja" | "preco" | "preco_antigo" | "desconto_pct" | "cupom" | "imagem_url">;
 
-/** Gera a arte do story em JPEG, pronta para o Instagram. */
-export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = lerModeloArte()): Promise<Buffer> {
+/** vertical: 1080x1920, story do Instagram/Buffer. quadrado: 1080x1080, pensado para o WhatsApp. */
+export type FormatoArte = "vertical" | "quadrado";
+
+/** Gera a arte em JPEG. "vertical" (padrao) e o story pronto para o Instagram; "quadrado" e 1080x1080. */
+export async function gerarArteStory(
+  oferta: DadosArte,
+  modelo: ModeloArte = lerModeloArte(),
+  formato: FormatoArte = "vertical"
+): Promise<Buffer> {
   const escuro = modelo.tema === "escuro";
   const cor = {
     fundo: escuro ? "#141210" : "#f7f5f0",
@@ -417,20 +424,115 @@ export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = ler
     </div>
   );
 
-  const arte = modelo.layout === "vitrine" ? vitrine : modelo.layout === "etiqueta" ? etiqueta : cartao;
-  const fundoJpeg = modelo.layout === "vitrine" ? "#ffffff" : cor.fundo;
+  // QUADRADO: pensado para o WhatsApp (1080x1080). Sem a folga de topo/rodape do story (ali e
+  // so pra nao ficar embaixo da barra e do campo de mensagem do Instagram), um layout so,
+  // reaproveitando a mesma identidade (logo, cor, tema, @, chamada) em vez de triplicar por layout.
+  const quadrado = (
+    <div
+      style={{
+        width: 1080,
+        height: 1080,
+        display: "flex",
+        flexDirection: "column",
+        background: cor.fundo,
+        color: cor.texto,
+        fontFamily: "Plex",
+        padding: "56px 64px",
+      }}
+    >
+      {logo ? (
+        <div style={{ display: "flex", justifyContent: alinhar, height: Math.min(modelo.logo_altura, 88), marginBottom: 20, flexShrink: 0 }}>
+          <img src={logo} style={{ height: Math.min(modelo.logo_altura, 88), maxWidth: 820, objectFit: "contain" }} alt="" />
+        </div>
+      ) : null}
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
+        <div style={{ fontSize: 30, color: cor.apagado, letterSpacing: 1.5 }}>{topo}</div>
+        {oferta.desconto_pct ? (
+          <div style={{ fontSize: 38, fontWeight: 700, color: "#ffffff", background: modelo.cor, padding: "8px 20px", borderRadius: 14 }}>
+            {`-${oferta.desconto_pct}%`}
+          </div>
+        ) : null}
+      </div>
+
+      <div
+        style={{
+          marginTop: 20,
+          flexGrow: 1,
+          flexShrink: 1,
+          minHeight: 220,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "#ffffff",
+          borderRadius: 32,
+          padding: 28,
+        }}
+      >
+        {foto ? (
+          <img src={foto} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} alt="" />
+        ) : (
+          <div style={{ fontSize: 36, color: "#857e75" }}>{LOJAS[oferta.loja] || "Oferta"}</div>
+        )}
+      </div>
+
+      <div
+        style={{
+          marginTop: 20,
+          maxHeight: 100,
+          flexShrink: 0,
+          overflow: "hidden",
+          fontSize: 38,
+          fontWeight: 700,
+          lineHeight: 1.22,
+          display: "block",
+          lineClamp: 2,
+        }}
+      >
+        {oferta.titulo}
+      </div>
+
+      <div style={{ marginTop: 14, display: "flex", flexDirection: "column", flexShrink: 0 }}>
+        {antigo ? <div style={{ fontSize: 30, color: cor.apagado, textDecoration: "line-through" }}>{`de ${reais(antigo)}`}</div> : null}
+        <div style={{ fontSize: 84, fontWeight: 700, color: modelo.cor, lineHeight: 1.05, letterSpacing: -2 }}>{reais(oferta.preco)}</div>
+        {oferta.cupom ? <div style={{ marginTop: 4, fontSize: 32 }}>{`cupom ${oferta.cupom}`}</div> : null}
+      </div>
+
+      <div
+        style={{
+          marginTop: 18,
+          flexShrink: 0,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          background: cor.chamadaFundo,
+          color: "#ffffff",
+          borderRadius: 24,
+          padding: "20px 24px",
+        }}
+      >
+        <div style={{ fontSize: 34, fontWeight: 700 }}>{modelo.chamada}</div>
+        {modelo.subchamada ? <div style={{ marginTop: 6, fontSize: 24, color: cor.chamadaApagado }}>{modelo.subchamada}</div> : null}
+      </div>
+    </div>
+  );
+
+  const arte =
+    formato === "quadrado" ? quadrado : modelo.layout === "vitrine" ? vitrine : modelo.layout === "etiqueta" ? etiqueta : cartao;
+  const fundoJpeg = formato === "quadrado" ? cor.fundo : modelo.layout === "vitrine" ? "#ffffff" : cor.fundo;
+  const [W, H] = formato === "quadrado" ? [1080, 1080] : [1080, 1920];
 
   const { r, b } = fontesPlex();
   const png = Buffer.from(
     await new ImageResponse(arte, {
-      width: 1080,
-      height: 1920,
+      width: W,
+      height: H,
       fonts: [
         { name: "Plex", data: r, weight: 400 },
         { name: "Plex", data: b, weight: 700 },
       ],
     }).arrayBuffer()
   );
-  // O Instagram so aceita JPEG
+  // O Instagram (e o WhatsApp) so aceita JPEG
   return sharp(png).flatten({ background: fundoJpeg }).jpeg({ quality: 90, mozjpeg: true }).toBuffer();
 }
