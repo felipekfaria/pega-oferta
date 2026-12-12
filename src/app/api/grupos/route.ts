@@ -7,6 +7,7 @@ import {
   enviarDoGrupo,
   esteiraDoGrupo,
   esteiraUnica,
+  historicoAtividadeDoGrupo,
   listarGrupos,
   moverNaEsteira,
   removerGrupo,
@@ -22,6 +23,8 @@ export async function GET(req: Request) {
   if (jid) return NextResponse.json(esteiraDoGrupo(jid));
   const jidAtividade = params.get("atividade");
   if (jidAtividade) return NextResponse.json(atividadeDoGrupo(jidAtividade));
+  const jidHistorico = params.get("historico_atividade");
+  if (jidHistorico) return NextResponse.json({ dias: historicoAtividadeDoGrupo(jidHistorico) });
   if (params.get("painel")) return NextResponse.json(esteiraUnica(params.get("grupo") || null));
   const resumo = new Map(resumoDosGrupos().map((r) => [r.jid, r]));
   return NextResponse.json({

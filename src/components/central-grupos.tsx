@@ -90,6 +90,14 @@ function iniciais(nome: string) {
   return ((p[0]?.[0] || "G") + (p[1]?.[0] || "")).toUpperCase();
 }
 
+function formatarDiaBr(diaIso: string) {
+  const [ano, mes, dia] = diaIso.split("-");
+  if (!ano || !mes || !dia) return diaIso;
+  const hojeIso = new Date().toISOString().slice(0, 10);
+  if (diaIso === hojeIso) return "Hoje";
+  return `${dia}/${mes}/${ano.slice(2)}`;
+}
+
 function horaCurta(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
@@ -434,6 +442,8 @@ function ConversaDoGrupo(props: {
   const [atividade, setAtividade] = useState<{ entradas_hoje: number; saidas_hoje: number; membros_atual: number } | null>(
     null
   );
+  const [vendoHistorico, setVendoHistorico] = useState(false);
+  const [historico, setHistorico] = useState<Array<{ dia: string; entradas: number; saidas: number }> | null>(null);
   const [marcadas, setMarcadas] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [configurando, setConfigurando] = useState(false);
@@ -452,6 +462,17 @@ function ConversaDoGrupo(props: {
     const res = await fetch(`/api/grupos?atividade=${encodeURIComponent(g.jid)}`);
     if (res.ok) setAtividade(await res.json());
   }, [g.jid, ehRede]);
+
+  const carregarHistorico = useCallback(async () => {
+    if (ehRede) return;
+    const res = await fetch(`/api/grupos?historico_atividade=${encodeURIComponent(g.jid)}`);
+    if (res.ok) setHistorico(((await res.json()) as { dias: typeof historico }).dias ?? []);
+  }, [g.jid, ehRede]);
+
+  useEffect(() => {
+    setVendoHistorico(false);
+    setHistorico(null);
+  }, [g.jid]);
 
   useEffect(() => {
     carregar();
@@ -571,6 +592,46 @@ function ConversaDoGrupo(props: {
             <span className="rounded-full border border-linha-forte px-2.5 py-1 font-semibold text-tinta-2">
               Participantes <span className="text-tinta">{atividade.membros_atual}</span>
             </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const abrir = !vendoHistorico;
+              setVendoHistorico(abrir);
+              if (abrir && historico === null) carregarHistorico();
+            }}
+            className="ml-auto rounded-full border border-linha-forte px-2.5 py-1 font-semibold text-tinta-2 hover:bg-rebaixo"
+          >
+            {vendoHistorico ? "Fechar histórico" : "Ver histórico"}
+          </button>
+        </div>
+      )}
+
+      {vendoHistorico && (
+        <div className="max-h-48 overflow-y-auto border-b border-linha bg-superficie/60 px-3 py-2 text-xs sm:px-4">
+          {historico === null ? (
+            <p className="py-2 text-center text-tinta-3">Carregando...</p>
+          ) : historico.length === 0 ? (
+            <p className="py-2 text-center text-tinta-3">Sem eventos registrados ainda.</p>
+          ) : (
+            <table className="w-full text-left">
+              <thead>
+                <tr className="text-tinta-3">
+                  <th className="pb-1 font-medium">Dia</th>
+                  <th className="pb-1 font-medium">Entradas</th>
+                  <th className="pb-1 font-medium">Saídas</th>
+                </tr>
+              </thead>
+              <tbody>
+                {historico.map((d) => (
+                  <tr key={d.dia} className="border-t border-linha/60">
+                    <td className="py-1 text-tinta-2">{formatarDiaBr(d.dia)}</td>
+                    <td className="py-1 text-ok">+{d.entradas}</td>
+                    <td className="py-1 text-erro">-{d.saidas}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
       )}

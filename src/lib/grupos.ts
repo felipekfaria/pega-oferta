@@ -398,6 +398,35 @@ export function atividadeDoGrupo(jid: string): AtividadeGrupo {
   };
 }
 
+export interface DiaAtividadeGrupo {
+  dia: string; // "AAAA-MM-DD"
+  entradas: number;
+  saidas: number;
+}
+
+/** Historico dia a dia de entradas/saidas do grupo, desde o primeiro evento registrado (sem retroativo). */
+export function historicoAtividadeDoGrupo(jid: string): DiaAtividadeGrupo[] {
+  const db = getDbGrupos();
+  const linhas = db
+    .prepare(
+      `SELECT substr(criado_em, 1, 10) AS dia, tipo, COALESCE(SUM(quantidade), 0) AS n
+       FROM grupo_eventos
+       WHERE jid = ?
+       GROUP BY dia, tipo
+       ORDER BY dia DESC`
+    )
+    .all(jid) as Array<{ dia: string; tipo: "entrou" | "saiu"; n: number }>;
+
+  const porDia = new Map<string, DiaAtividadeGrupo>();
+  for (const l of linhas) {
+    const atual = porDia.get(l.dia) || { dia: l.dia, entradas: 0, saidas: 0 };
+    if (l.tipo === "entrou") atual.entradas = l.n;
+    else atual.saidas = l.n;
+    porDia.set(l.dia, atual);
+  }
+  return Array.from(porDia.values());
+}
+
 /** Escolheu o nicho, as fontes dele ja passam a garimpar. */
 export function ligarFontesDosNichos(nichos: string[]): number {
   const db = getDbGrupos();

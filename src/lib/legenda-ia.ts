@@ -48,7 +48,7 @@ const NOMES_LOJAS: Record<string, string> = {
   aliexpress: "AliExpress",
 };
 
-/** Pede pra IA uma legenda curta (1-2 frases) no tom do nicho da oferta. null = usar o template normal. */
+/** Pede pra IA uma headline curta e impactante no tom do nicho da oferta. null = usar o template normal. */
 export async function gerarLegendaIa(o: DadosLegenda): Promise<string | null> {
   const chave = lerCfg("openai_api_key");
   if (!chave) return null;
@@ -75,17 +75,20 @@ export async function gerarLegendaIa(o: DadosLegenda): Promise<string | null> {
       body: JSON.stringify({
         model: MODELO,
         temperature: 0.8,
-        max_tokens: 120,
+        max_tokens: 60,
         messages: [
           {
             role: "system",
             content:
-              "Você escreve legendas curtas (1 a 2 frases, no máximo 200 caracteres) pra grupos de WhatsApp de ofertas. " +
-              "Fale no tom certo pra categoria do produto: se for item de bebê/criança, fale como quem indica pra uma mãe; " +
-              "se for fitness/suplemento, fale de treino e resultado; se for casa/cozinha, fale de praticidade no dia a dia; " +
-              "e assim por diante pra cada categoria. Tom direto, brasileiro, sem emoji em excesso (no máximo 1-2), sem " +
-              "inventar características do produto que não foram informadas, sem repetir preço/desconto/cupom (isso já " +
-              "aparece em outra parte da mensagem). Responda só com a legenda, sem aspas.",
+              "Você escreve UMA ÚNICA frase curta e impactante (headline), tipo chamada de anúncio, pra grupos de " +
+              "WhatsApp de ofertas. Máximo 80 caracteres, nunca mais de uma frase. Fale no tom certo pra categoria do " +
+              "produto: se for item de bebê/criança, fale como quem indica pra uma mãe; se for fitness/suplemento, fale " +
+              "de treino e resultado; se for casa/cozinha ou decoração, fale de transformar o ambiente/rotina; e assim " +
+              "por diante pra cada categoria. Direto, brasileiro, no máximo 1 emoji (pode não ter nenhum), sem inventar " +
+              "características do produto que não foram informadas, sem repetir preço/desconto/cupom (isso já aparece " +
+              "em outra parte da mensagem). Exemplos do estilo esperado: \"Transforme seu cantinho da beleza!\", " +
+              "\"Treino pesado pede recuperação de verdade.\", \"Sua cozinha merece essa praticidade.\". Responda só " +
+              "com a frase, sem aspas, sem ponto final desnecessário.",
           },
           { role: "user", content: prompt },
         ],
@@ -95,7 +98,7 @@ export async function gerarLegendaIa(o: DadosLegenda): Promise<string | null> {
     if (!r.ok) return null;
     const data = (await r.json()) as { choices?: Array<{ message?: { content?: string } }> };
     const texto = data.choices?.[0]?.message?.content?.trim();
-    return texto ? texto.slice(0, 280) : null;
+    return texto ? texto.slice(0, 120) : null;
   } catch {
     return null;
   }
