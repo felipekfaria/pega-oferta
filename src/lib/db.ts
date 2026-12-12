@@ -97,6 +97,7 @@ export interface ConfigOperacao {
   arroba_marca: string;
   logo_data_url: string;
   awin_api_token: string;
+  pixel_meta_id: string;
 }
 
 const DEFAULT_CONFIG: ConfigOperacao = {
@@ -112,6 +113,7 @@ const DEFAULT_CONFIG: ConfigOperacao = {
   arroba_marca: "@pegaoferta",
   logo_data_url: "",
   awin_api_token: "",
+  pixel_meta_id: "",
 };
 
 let dbInstance: DatabaseSync | null = null;
@@ -264,6 +266,7 @@ export function getConfigOperacao(): ConfigOperacao {
     arroba_marca: map.get("arroba_marca") ?? DEFAULT_CONFIG.arroba_marca,
     logo_data_url: map.get("logo_data_url") ?? DEFAULT_CONFIG.logo_data_url,
     awin_api_token: map.get("awin_api_token") ?? DEFAULT_CONFIG.awin_api_token,
+    pixel_meta_id: map.get("pixel_meta_id") ?? DEFAULT_CONFIG.pixel_meta_id,
   };
 }
 
@@ -301,6 +304,7 @@ export function salvarConfigOperacao(parcial: Partial<ConfigOperacao>): ConfigOp
     arroba_marca: texto("arroba_marca"),
     logo_data_url: texto("logo_data_url"),
     awin_api_token: texto("awin_api_token"),
+    pixel_meta_id: texto("pixel_meta_id"),
   };
   const stmt = db.prepare(
     "INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor"
@@ -317,11 +321,18 @@ export function expirarOfertasAntigas(): number {
   if (horas <= 0) return 0;
   const db = getDb();
   const limiteIso = new Date(Date.now() - horas * 3600 * 1000).toISOString();
+  // Catalogo oficial da Shopee (productOfferV2) e pequeno e muda pouco, bem diferente das outras
+  // fontes (scraping/RSS, com fluxo grande e preco mais sensivel ao tempo). Expirar a Shopee no
+  // mesmo prazo curto zera o estoque dela sozinho, sem jeito de repor no mesmo ritmo das outras
+  // lojas. Da mais tempo (4x o prazo normal, minimo 96h) so pra ela.
+  const limiteShopeeIso = new Date(Date.now() - Math.max(horas * 4, 96) * 3600 * 1000).toISOString();
   const r = db
     .prepare(
-      "UPDATE ofertas SET status = 'descartada' WHERE status IN ('nova', 'aprovada') AND criado_em < ?"
+      `UPDATE ofertas SET status = 'descartada'
+       WHERE status IN ('nova', 'aprovada')
+         AND criado_em < CASE WHEN loja = 'shopee' THEN ? ELSE ? END`
     )
-    .run(limiteIso);
+    .run(limiteShopeeIso, limiteIso);
   // Remove definitivamente descartadas com mais de 7 dias para manter o banco leve
   const seteDias = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
   db.prepare("DELETE FROM ofertas WHERE status = 'descartada' AND criado_em < ?").run(seteDias);

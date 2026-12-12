@@ -159,6 +159,16 @@ export default function FontesPage() {
   const [awinConectada, setAwinConectada] = useState(false);
   const [salvandoAwin, setSalvandoAwin] = useState(false);
 
+  // Fonte automatica do catalogo oficial da Shopee (AppID/Secret ja conectados em Contas de Afiliado)
+  const [shopeeApiConfigurada, setShopeeApiConfigurada] = useState(false);
+  const [shopeeFonteAtiva, setShopeeFonteAtiva] = useState(false);
+  const [ativandoShopee, setAtivandoShopee] = useState(false);
+
+  // Fonte automatica do catalogo oficial do Mercado Livre (App ID/Secret ja conectados em Contas de Afiliado)
+  const [mlApiConfigurada, setMlApiConfigurada] = useState(false);
+  const [mlFonteAtiva, setMlFonteAtiva] = useState(false);
+  const [ativandoMl, setAtivandoMl] = useState(false);
+
   // Novo feed RSS
   const [rssNome, setRssNome] = useState("");
   const [rssUrl, setRssUrl] = useState("");
@@ -183,14 +193,14 @@ export default function FontesPage() {
       nome: "Shopee Affiliate Open API",
       logo: "/logos/shopee.svg",
       lojas: "Shopee Brasil (Ofertas + Comissões Extra)",
-      status: "Documentação oficial",
-      conectada: false,
+      status: shopeeFonteAtiva ? "Importando automático" : shopeeApiConfigurada ? "Pronta para ligar" : "Falta conectar AppID/Secret",
+      conectada: shopeeFonteAtiva,
       endpoint: "https://open-api.affiliate.shopee.com.br/graphql",
       docUrl: "https://affiliate.shopee.com.br/",
       docLabel: "Portal Shopee Open API",
       descricao:
-        "GraphQL oficial (productOfferV2 e shopeeOfferV2) com AppID e Secret. Libere em Shopee Afiliados → Open API.",
-      acao: "link" as const,
+        "GraphQL oficial (productOfferV2) com AppID e Secret, já conectados em Contas de Afiliado. Puxa o catálogo de ofertas oficiais direto pra Esteira.",
+      acao: "shopee" as const,
     },
     {
       id: "amazon",
@@ -211,14 +221,14 @@ export default function FontesPage() {
       nome: "Mercado Livre Afiliados & API",
       logo: "/logos/mercadolivre-oficial.png",
       lojas: "Mercado Livre Brasil (Busca & Catálogo)",
-      status: "Documentação oficial",
-      conectada: false,
-      endpoint: "https://api.mercadolibre.com/sites/MLB/search",
+      status: mlFonteAtiva ? "Importando automático" : mlApiConfigurada ? "Pronta para ligar" : "Falta conectar App ID/Secret",
+      conectada: mlFonteAtiva,
+      endpoint: "https://api.mercadolibre.com/sites/MLB/search?q=oferta",
       docUrl: "https://developers.mercadolivre.com.br/pt_br/api-docs-pt-br",
       docLabel: "Docs Mercado Livre Developers",
       descricao:
-        "Consulte catálogo e ofertas do MLB combinando com sua tag matt_tool da Central de Afiliados do Mercado Livre.",
-      acao: "link" as const,
+        "Busca ofertas direto no catálogo do MLB (sem depender de link espelhado de grupo) e aplica sua tag matt_word/matt_tool no link.",
+      acao: "mercadolivre" as const,
     },
     {
       id: "lomadee",
@@ -237,11 +247,13 @@ export default function FontesPage() {
   ];
 
   const carregar = useCallback(async () => {
-    const [resF, resWa, resCfg, resTermos] = await Promise.all([
+    const [resF, resWa, resCfg, resTermos, resShopee, resMl] = await Promise.all([
       fetch("/api/fontes"),
       fetch("/api/whatsapp/baileys").catch(() => null),
       fetch("/api/config").catch(() => null),
       fetch("/api/termos").catch(() => null),
+      fetch("/api/afiliados/shopee").catch(() => null),
+      fetch("/api/afiliados/mercadolivre").catch(() => null),
     ]);
     if (resTermos && resTermos.ok) {
       const dt = (await resTermos.json()) as { fontes_terceiros?: boolean };
@@ -249,6 +261,18 @@ export default function FontesPage() {
     }
     const df = (await resF.json()) as { fontes: Fonte[] };
     setFontes(df.fontes || []);
+    setShopeeFonteAtiva(df.fontes.some((f) => /open-api\.affiliate\.shopee\.com\.br/i.test(f.url) && f.ativa === 1));
+
+    if (resShopee && resShopee.ok) {
+      const ds = (await resShopee.json()) as { configurado?: boolean };
+      setShopeeApiConfigurada(Boolean(ds.configurado));
+    }
+
+    setMlFonteAtiva(df.fontes.some((f) => /api\.mercadolibre\.com\/sites\/MLB\/search/i.test(f.url) && f.ativa === 1));
+    if (resMl && resMl.ok) {
+      const dm = (await resMl.json()) as { configurado?: boolean };
+      setMlApiConfigurada(Boolean(dm.configurado));
+    }
 
     if (resWa && resWa.ok) {
       const dw = (await resWa.json()) as {
@@ -391,6 +415,50 @@ export default function FontesPage() {
       await carregar();
     } finally {
       setSalvandoAwin(false);
+    }
+  }
+
+  async function ativarFonteShopee() {
+    setAtivandoShopee(true);
+    try {
+      await fetch("/api/fontes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nome: "Shopee · Catálogo Oficial de Ofertas",
+          tipo: "rss",
+          url: "https://open-api.affiliate.shopee.com.br/graphql",
+          loja_padrao: "shopee",
+          intervalo_min: 20,
+        }),
+      });
+      setShopeeFonteAtiva(true);
+      setAviso("Fonte automática da Shopee ligada — já cai na Esteira a cada 20s.");
+      await carregar();
+    } finally {
+      setAtivandoShopee(false);
+    }
+  }
+
+  async function ativarFonteMercadoLivre() {
+    setAtivandoMl(true);
+    try {
+      await fetch("/api/fontes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nome: "Mercado Livre · Catálogo Oficial de Ofertas",
+          tipo: "rss",
+          url: "https://api.mercadolibre.com/sites/MLB/search?q=oferta",
+          loja_padrao: "mercadolivre",
+          intervalo_min: 20,
+        }),
+      });
+      setMlFonteAtiva(true);
+      setAviso("Fonte automática do Mercado Livre ligada — já cai na Esteira a cada 20s.");
+      await carregar();
+    } finally {
+      setAtivandoMl(false);
     }
   }
 
@@ -832,6 +900,38 @@ export default function FontesPage() {
                       <KeyRound className="h-3 w-3" />
                       <span>{api.conectada ? "Editar chave" : "Conectar chave"}</span>
                     </button>
+                  ) : api.acao === "shopee" ? (
+                    shopeeApiConfigurada ? (
+                      <button
+                        type="button"
+                        disabled={ativandoShopee || shopeeFonteAtiva}
+                        onClick={ativarFonteShopee}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-fogo hover:underline disabled:opacity-60"
+                      >
+                        <KeyRound className="h-3 w-3" />
+                        <span>{shopeeFonteAtiva ? "Ligada" : ativandoShopee ? "Ligando..." : "Ligar fonte automática"}</span>
+                      </button>
+                    ) : (
+                      <Link href="/marcas" className="text-xs font-semibold text-fogo hover:underline">
+                        Conectar AppID/Secret
+                      </Link>
+                    )
+                  ) : api.acao === "mercadolivre" ? (
+                    mlApiConfigurada ? (
+                      <button
+                        type="button"
+                        disabled={ativandoMl || mlFonteAtiva}
+                        onClick={ativarFonteMercadoLivre}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-fogo hover:underline disabled:opacity-60"
+                      >
+                        <KeyRound className="h-3 w-3" />
+                        <span>{mlFonteAtiva ? "Ligada" : ativandoMl ? "Ligando..." : "Ligar fonte automática"}</span>
+                      </button>
+                    ) : (
+                      <Link href="/marcas" className="text-xs font-semibold text-fogo hover:underline">
+                        Conectar App ID/Secret
+                      </Link>
+                    )
                   ) : (
                     <Link
                       href="/marcas"

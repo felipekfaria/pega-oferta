@@ -2,7 +2,13 @@ import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 
+
+if (fs.existsSync(path.join(os.homedir(), "Library", "Application Support", "Eleven Server", "pega-oferta-br-origem-suspensa"))) {
+  console.log("[pega-oferta] Origem suspensa durante a migração para o Eleven Server.");
+  process.exit(0);
+}
 const filhos = [];
 let encerrando = false;
 

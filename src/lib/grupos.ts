@@ -4,6 +4,7 @@ import { FONTES_GERAIS, NICHOS, NICHOS_POR_ID, classificarNichos, lerListaNichos
 import { dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./disparador";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
+import { selecionarFilaComDiversidade, type OfertaFilaDiversa } from "./diversidade-lojas";
 
 /** Canais das outras redes entram na esteira como "buffer:<id do canal>" (ver lib/buffer). */
 const PREFIXO_REDE = "buffer:";
@@ -532,7 +533,7 @@ export function esteiraDoGrupo(jid: string, limite = 200) {
   const ultimaMensagem = db.prepare(
     "SELECT mensagem FROM envios WHERE oferta_id = ? AND destino = ? AND status IN ('enviado', 'simulado') ORDER BY criado_em DESC LIMIT 1"
   );
-  const listar = (status: StatusNaEsteira, ordem: string) =>
+  const listar = (status: StatusNaEsteira, ordem: string, tetoLinhas = limite) =>
     (
       db
         .prepare(
@@ -541,7 +542,7 @@ export function esteiraDoGrupo(jid: string, limite = 200) {
            WHERE x.jid = ? AND x.status = ? ${status === "fila" ? "AND o.status != 'descartada'" : ""}
            ORDER BY ${ordem} LIMIT ?`
         )
-        .all(jid, status, limite) as unknown as Array<Record<string, unknown>>
+        .all(jid, status, tetoLinhas) as unknown as Array<Record<string, unknown>>
     ).map((r) => {
       let mensagem = "";
       if (status === "enviada") {
@@ -583,8 +584,27 @@ export function esteiraDoGrupo(jid: string, limite = 200) {
         )
         .get(jid, status) as { n: number }
     ).n;
+  // Busca a fila inteira (sem cortar no "limite" da tela) pra reordenar certo: se faltar oferta
+  // nessa base, o intercalamento "pula" ela e junta varias da mesma loja por engano.
+  const filaBruta = listar("fila", "o.criado_em DESC", 100_000);
+  // Mostra a fila ja na ordem real de envio (intercalada entre as lojas), nao so a mais nova primeiro.
+  const porOferta = new Map(filaBruta.map((i) => [i.oferta_id, i]));
+  const comNota: OfertaFilaDiversa[] = filaBruta.map((i) => ({
+    oferta_id: i.oferta_id,
+    loja: i.loja,
+    criado_em: i.criado_em,
+    nota: notaOferta(i).nota,
+  }));
+  const ordemDeEnvio = ehDestinoRede(jid)
+    ? melhoresDaFila(jid, "", filaBruta.length)
+    : selecionarFilaComDiversidade(comNota, enviadosHojePorLoja(jid), filaBruta.length);
+  const fila = ordemDeEnvio
+    .map((id) => porOferta.get(id))
+    .filter((i): i is ItemEsteira => Boolean(i))
+    .slice(0, limite);
+
   return {
-    fila: listar("fila", "o.criado_em DESC"),
+    fila,
     enviadas: listar("enviada", "x.atualizado_em DESC"),
     descartadas: listar("descartada", "x.atualizado_em DESC"),
     total: { fila: contar("fila"), enviadas: contar("enviada"), descartadas: contar("descartada") },
@@ -665,6 +685,39 @@ function melhoresDaFila(jid: string, desde: string, quantidade: number): string[
     .map((o) => o.id);
 }
 
+/** Quantas ofertas de cada loja ja saíram hoje neste destino (grupo ou canal). */
+function enviadosHojePorLoja(jid: string): Record<string, number> {
+  const enviados = getDbGrupos()
+    .prepare(
+      `SELECT o.loja, COUNT(*) AS total
+       FROM envios e JOIN ofertas o ON o.id = e.oferta_id
+       WHERE e.destino = ? AND e.status IN ('enviado', 'simulado') AND e.criado_em >= ?
+       GROUP BY o.loja`
+    )
+    .all(jid, inicioDoDiaISO()) as unknown as Array<{ loja: string; total: number }>;
+  return Object.fromEntries(enviados.map((r) => [r.loja, Number(r.total) || 0]));
+}
+
+/** A fila deste grupo, com a loja e a nota de cada oferta (base pro intercalamento). */
+function filaComNota(jid: string, desde: string): OfertaFilaDiversa[] {
+  return (
+    getDbGrupos()
+      .prepare(
+        `SELECT x.oferta_id, o.loja, o.criado_em, o.titulo, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url
+         FROM grupo_esteira x JOIN ofertas o ON o.id = x.oferta_id
+         WHERE x.jid = ? AND x.status = 'fila' AND o.status != 'descartada' AND o.criado_em >= ?
+         ORDER BY o.criado_em DESC LIMIT 1000`
+      )
+      .all(jid, desde) as unknown as Array<DadosNota & { oferta_id: string; loja: string; criado_em: string }>
+  ).map((o) => ({ oferta_id: o.oferta_id, loja: o.loja, criado_em: o.criado_em, nota: notaOferta(o).nota }) satisfies OfertaFilaDiversa);
+}
+
+/** Nos grupos de WhatsApp, mantem variedade entre as lojas habilitadas. */
+function ofertasDiversasDaFila(jid: string, desde: string, quantidade: number): string[] {
+  const fila = filaComNota(jid, desde);
+  return selecionarFilaComDiversidade(fila, enviadosHojePorLoja(jid), quantidade);
+}
+
 /** Canal das redes pode postar agora? Respeita o horario e o limite por dia das regras. */
 function redeLiberada(jid: string): boolean {
   const regras = lerRegrasRedes();
@@ -696,15 +749,7 @@ export async function enviarDoGrupo(
     ? [opcoes.ofertaId]
     : ehDestinoRede(jid)
       ? melhoresDaFila(jid, desde, quantidade)
-      : (
-        db
-          .prepare(
-            `SELECT x.oferta_id FROM grupo_esteira x JOIN ofertas o ON o.id = x.oferta_id
-             WHERE x.jid = ? AND x.status = 'fila' AND o.status != 'descartada' AND o.criado_em >= ?
-             ORDER BY o.criado_em DESC LIMIT ?`
-          )
-          .all(jid, desde, quantidade) as Array<{ oferta_id: string }>
-      ).map((r) => r.oferta_id);
+      : ofertasDiversasDaFila(jid, desde, quantidade);
   let enviadas = 0;
   let esperando = false;
   let detalhe = ids.length ? "" : "A fila desse grupo está vazia.";
@@ -795,6 +840,7 @@ export interface CartaoEsteira {
   titulo: string;
   loja: string;
   preco: number;
+  preco_antigo: number | null;
   desconto_pct: number | null;
   cupom: string;
   imagem_url: string;
@@ -822,6 +868,7 @@ export function esteiraUnica(filtroJid?: string | null, limite = 150) {
     titulo: String(r.titulo || ""),
     loja: String(r.loja || ""),
     preco: Number(r.preco) || 0,
+    preco_antigo: r.preco_antigo == null ? null : Number(r.preco_antigo),
     desconto_pct: r.desconto_pct == null ? null : Number(r.desconto_pct),
     cupom: String(r.cupom || ""),
     imagem_url: String(r.imagem_url || ""),
@@ -834,18 +881,44 @@ export function esteiraUnica(filtroJid?: string | null, limite = 150) {
     destinos: [],
   });
 
-  const etapa = (status: StatusNaEsteira, ordem: string) =>
+  const etapa = (status: StatusNaEsteira, ordem: string, tetoLinhas = limite) =>
     (
       db
         .prepare(
-          `SELECT x.jid, x.oferta_id, x.motivo, x.atualizado_em, o.titulo, o.loja, o.preco, o.desconto_pct, o.cupom,
-                  o.imagem_url, o.url_afiliado, o.criado_em
+          `SELECT x.jid, x.oferta_id, x.motivo, x.atualizado_em, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct,
+                  o.cupom, o.imagem_url, o.url_afiliado, o.criado_em
            FROM grupo_esteira x JOIN ofertas o ON o.id = x.oferta_id
            WHERE x.jid IN (${marcadores}) AND x.status = ? ${status === "fila" ? "AND o.status != 'descartada'" : ""}
            ORDER BY ${ordem} LIMIT ?`
         )
-        .all(...jids, status, limite) as Array<Record<string, unknown>>
+        .all(...jids, status, tetoLinhas) as Array<Record<string, unknown>>
     ).map(base);
+
+  // A fila em ordem de chegada deixa a loja que mandou mais ofertas em sequencia dominando a
+  // tela: reordena pra ficar igual ao que de fato vai ser enviado (intercalado entre as lojas).
+  // Busca tudo (sem cortar no "limite" da tela): se faltar oferta na base, o intercalamento
+  // "pula" ela e junta varias da mesma loja seguidas por engano.
+  const filaIntercalada = () => {
+    const bruta = etapa("fila", "o.criado_em DESC", 100_000);
+    const porOferta = new Map(bruta.map((c) => [c.oferta_id, c]));
+    const comNota: OfertaFilaDiversa[] = bruta.map((c) => ({
+      oferta_id: c.oferta_id,
+      loja: c.loja,
+      criado_em: c.criado_em,
+      nota: notaOferta(c as unknown as DadosNota).nota,
+    }));
+    const contagemHoje: Record<string, number> = {};
+    for (const jid of jids) {
+      for (const [loja, total] of Object.entries(enviadosHojePorLoja(jid))) {
+        contagemHoje[loja] = (contagemHoje[loja] || 0) + total;
+      }
+    }
+    const ordem = selecionarFilaComDiversidade(comNota, contagemHoje, comNota.length);
+    return ordem
+      .map((id) => porOferta.get(id))
+      .filter((c): c is CartaoEsteira => Boolean(c))
+      .slice(0, limite);
+  };
 
   const contar = (status: StatusNaEsteira) =>
     (
@@ -883,7 +956,7 @@ export function esteiraUnica(filtroJid?: string | null, limite = 150) {
 
   return {
     chegaram,
-    fila: etapa("fila", "o.criado_em DESC"),
+    fila: filaIntercalada(),
     enviadas: etapa("enviada", "x.atualizado_em DESC"),
     descartadas: etapa("descartada", "x.atualizado_em DESC"),
     total: {

@@ -20,7 +20,8 @@ import { extrairCupom, extrairPrecos, limparTituloOferta, parsearTextoOferta } f
 import { extrairMetadadosUrl, registrarCupomAutomatico } from "./scraper-og";
 import { registrarPrecoHistorico } from "./db-v3";
 import { fetchSeguro } from "./rede-segura";
-import { finalizarLinkAfiliado } from "./shopee-api";
+import { consultaShopee, finalizarLinkAfiliado } from "./shopee-api";
+import { buscarItensMercadoLivre, type MLItemBusca } from "./mercadolivre-api";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
 import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram } from "./telegram-publico";
 
@@ -802,6 +803,222 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
   }
 }
 
+interface ShopeeOfferNode {
+  itemId: number;
+  productName: string;
+  price: string;
+  priceDiscountRate: number;
+  imageUrl: string;
+  offerLink: string;
+  productLink: string;
+  shopName: string;
+}
+
+interface ShopeeOfferPage {
+  nodes?: ShopeeOfferNode[];
+}
+
+/**
+ * Catalogo oficial de ofertas da Shopee (productOfferV2, AppID/Secret ja conectados em Contas de
+ * Afiliado). O offerLink que a propria API devolve ja e o link curto s.shopee.com.br com o seu ID:
+ * nao precisa converter de novo.
+ */
+async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<ResultadoColeta> {
+  const db = getDb();
+  const res: ResultadoColeta = { fonte_id: fonte.id, fonte_nome: fonte.nome, lidas: 0, novas: 0, duplicadas: 0, filtradas: 0 };
+
+  // O coletor geral roda a cada 20s pra todas as fontes, mas aqui cada chamada traz 150 itens:
+  // a cada 20s isso inunda a fila so de Shopee. Respeita o intervalo_min da propria fonte.
+  if (fonte.ultima_coleta) {
+    const minutosDesde = (Date.now() - new Date(fonte.ultima_coleta).getTime()) / 60_000;
+    if (minutosDesde < (fonte.intervalo_min || 20)) return res;
+  }
+
+  // A primeira versao buscava so 30 itens. Depois da carga inicial, quase todos voltavam como
+  // duplicados e a Shopee abastecia a fila muito menos que as outras lojas. A API do Brasil aceita
+  // no maximo 50 por pagina; tres aliases trazem 150 itens em uma unica chamada assinada.
+  // Sempre pedir as paginas 1-3 batia nos mesmos ~150 itens em destaque: o catalogo e bem maior
+  // que isso, mas sem rodar a janela de paginas a coleta nunca via o resto. Roda um bloco de 3
+  // paginas por vez, trocando o bloco a cada ciclo (6 blocos = cobre bem mais do catalogo).
+  const BLOCOS = 6;
+  const bloco = Math.floor(Date.now() / (20 * 60_000)) % BLOCOS;
+  const p1 = bloco * 3 + 1;
+  const campos = "nodes { itemId productName price priceDiscountRate imageUrl offerLink productLink shopName }";
+  const r = await consultaShopee<{
+    pagina1?: ShopeeOfferPage;
+    pagina2?: ShopeeOfferPage;
+    pagina3?: ShopeeOfferPage;
+  }>(`query {
+    pagina1: productOfferV2(page: ${p1}, limit: 50) { ${campos} }
+    pagina2: productOfferV2(page: ${p1 + 1}, limit: 50) { ${campos} }
+    pagina3: productOfferV2(page: ${p1 + 2}, limit: 50) { ${campos} }
+  }`);
+  if (!r.ok) {
+    res.erro = r.erro;
+    return res;
+  }
+  const nodes = [r.data.pagina1, r.data.pagina2, r.data.pagina3]
+    .flatMap((pagina) => pagina?.nodes || [])
+    .filter((node, indice, todos) => todos.findIndex((outro) => outro.itemId === node.itemId) === indice);
+  res.lidas = nodes.length;
+
+  const insertStmt = db.prepare(`
+    INSERT INTO ofertas (
+      id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
+      cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
+      cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
+  `);
+
+  for (const n of nodes) {
+    const titulo = limparTituloOferta(n.productName || "").slice(0, 140);
+    const preco = Number(n.price) || 0;
+    const descontoPct = Math.round(Number(n.priceDiscountRate)) || 0;
+    const precoAntigo =
+      descontoPct > 0 && descontoPct < 100 ? Math.round((preco / (1 - descontoPct / 100)) * 100) / 100 : 0;
+
+    if (!titulo || !n.productLink || !n.offerLink || preco <= 0) {
+      res.filtradas++;
+      continue;
+    }
+    if (!passaNosFiltros(titulo, preco, marca)) {
+      res.filtradas++;
+      continue;
+    }
+
+    const hashDedup = `shopee:${n.itemId}`;
+    if (jaExisteRecente(hashDedup, titulo, n.productLink)) {
+      res.duplicadas++;
+      continue;
+    }
+    const liberar = reservarDedup(hashDedup, titulo);
+    try {
+      insertStmt.run(
+        gerarId("ofr"),
+        marca.id,
+        fonte.id,
+        titulo,
+        "shopee",
+        preco,
+        precoAntigo,
+        descontoPct || null,
+        "",
+        n.productLink,
+        n.offerLink,
+        n.imageUrl || "",
+        hashDedup,
+        fonte.nome,
+        `${titulo} — ${n.shopName || ""}`.slice(0, 300),
+        new Date().toISOString()
+      );
+      registrarPrecoHistorico(hashDedup, preco);
+      res.novas++;
+    } finally {
+      liberar();
+    }
+  }
+
+  db.prepare(
+    "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
+  ).run(new Date().toISOString(), res.novas, fonte.id);
+  return res;
+}
+
+/**
+ * Catalogo oficial do Mercado Livre (sites/MLB/search, App ID/Secret ja conectados em Contas de
+ * Afiliado). Busca direto na API — nao depende de link espelhado de grupo de WhatsApp — e aplica
+ * a tag (matt_word/matt_tool) da marca no permalink que a propria API devolve.
+ * A URL da fonte carrega a busca depois do "?q=": cadastre
+ * https://api.mercadolibre.com/sites/MLB/search?q=fone+bluetooth (ou so "?q=ofertas" pra geral).
+ */
+async function coletarMercadoLivreOfertas(fonte: Fonte, marca: Marca): Promise<ResultadoColeta> {
+  const db = getDb();
+  const res: ResultadoColeta = { fonte_id: fonte.id, fonte_nome: fonte.nome, lidas: 0, novas: 0, duplicadas: 0, filtradas: 0 };
+
+  // Cada chamada traz ate 50 itens: respeita o intervalo_min da propria fonte pra nao inundar a
+  // fila so com ML a cada 20s (mesmo motivo da Shopee, ver coletarShopeeOfertas).
+  if (fonte.ultima_coleta) {
+    const minutosDesde = (Date.now() - new Date(fonte.ultima_coleta).getTime()) / 60_000;
+    if (minutosDesde < (fonte.intervalo_min || 20)) return res;
+  }
+
+  let query = "oferta";
+  try {
+    query = new URL(fonte.url).searchParams.get("q")?.trim() || query;
+  } catch {
+    /* usa o padrao */
+  }
+
+  const r = await buscarItensMercadoLivre(query, 0, 50);
+  if (!r.ok) {
+    res.erro = r.erro;
+    return res;
+  }
+  res.lidas = r.itens.length;
+
+  const insertStmt = db.prepare(`
+    INSERT INTO ofertas (
+      id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
+      cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
+      cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
+  `);
+
+  for (const item of r.itens as MLItemBusca[]) {
+    const titulo = limparTituloOferta(item.title || "").slice(0, 140);
+    const preco = Number(item.price) || 0;
+    const precoAntigo = Number(item.original_price) || 0;
+    const descontoPct =
+      precoAntigo > preco && preco > 0 ? Math.round(100 - (preco / precoAntigo) * 100) : 0;
+
+    if (!titulo || !item.permalink || preco <= 0) {
+      res.filtradas++;
+      continue;
+    }
+    if (!passaNosFiltros(titulo, preco, marca)) {
+      res.filtradas++;
+      continue;
+    }
+
+    const hashDedup = `mercadolivre:${item.id}`;
+    if (jaExisteRecente(hashDedup, titulo, item.permalink)) {
+      res.duplicadas++;
+      continue;
+    }
+    const liberar = reservarDedup(hashDedup, titulo);
+    try {
+      const conv = converterLinkAfiliado(item.permalink, marca);
+      insertStmt.run(
+        gerarId("ofr"),
+        marca.id,
+        fonte.id,
+        titulo,
+        "mercadolivre",
+        preco,
+        precoAntigo || null,
+        descontoPct || null,
+        "",
+        item.permalink,
+        conv.urlAfiliado,
+        item.thumbnail || "",
+        hashDedup,
+        fonte.nome,
+        `${titulo} — ${item.seller?.nickname || ""}`.slice(0, 300),
+        new Date().toISOString()
+      );
+      registrarPrecoHistorico(hashDedup, preco);
+      res.novas++;
+    } finally {
+      liberar();
+    }
+  }
+
+  db.prepare(
+    "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
+  ).run(new Date().toISOString(), res.novas, fonte.id);
+  return res;
+}
+
 export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
   const db = getDb();
   const res: ResultadoColeta = {
@@ -841,6 +1058,12 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
   }
   if (/api\.awin\.com\/publisher\//i.test(fonte.url)) {
     return coletarAwinPromotions(fonte, marca);
+  }
+  if (/open-api\.affiliate\.shopee\.com\.br/i.test(fonte.url)) {
+    return coletarShopeeOfertas(fonte, marca);
+  }
+  if (/api\.mercadolibre\.com\/sites\/MLB\/search/i.test(fonte.url)) {
+    return coletarMercadoLivreOfertas(fonte, marca);
   }
   // Canal publico do Telegram (t.me/canal): le a previa publica, sem login nem numero
   const canalTelegram = /^(https?:\/\/)?(www\.)?(t|telegram)\.me\//i.test(fonte.url) ? canalTelegramDaUrl(fonte.url) : null;

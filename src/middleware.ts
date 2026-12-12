@@ -4,9 +4,10 @@ import { tokenDoPedido, validarTokenApi } from "@/lib/api-tokens";
 import { ehChamadaInterna } from "@/lib/segredo-interno";
 
 /**
- * Toda a /api exige login (negacao por padrao). Liberado sem login: so entrar/instalar
- * e o "reportar cupom" da vitrine publica. A /api/v1 tambem aceita token de API.
- * Chamadas entre os processos locais usam o segredo interno (dados/segredo-interno).
+ * Toda a /api exige login (negacao por padrao). Liberado sem login: so entrar/instalar,
+ * o "reportar cupom" da vitrine publica e a pagina publica de entrada em grupo (/entrar/[slug]).
+ * A /api/v1 tambem aceita token de API. Chamadas entre os processos locais usam o
+ * segredo interno (dados/segredo-interno).
  */
 export const config = {
   matcher: "/api/:path*",
@@ -16,6 +17,8 @@ export const config = {
 const ROTAS_PUBLICAS: Array<{ metodos: string[]; rota: RegExp }> = [
   { metodos: ["GET", "POST"], rota: /^\/api\/auth\/?$/ },
   { metodos: ["POST"], rota: /^\/api\/cupons\/[^/]+\/reportar\/?$/ },
+  { metodos: ["GET"], rota: /^\/api\/entrar\/[^/]+\/?$/ },
+  { metodos: ["GET"], rota: /^\/api\/entrar\/[^/]+\/ir\/?$/ },
 ];
 
 const METODOS_SEGUROS = new Set(["GET", "HEAD", "OPTIONS"]);

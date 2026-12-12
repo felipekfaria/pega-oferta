@@ -640,6 +640,12 @@ async function conectarInstancia(id = "principal", nome?: string) {
 
         if (!isJidGroup(jid)) {
           if (type !== "notify" || msg.key.fromMe) continue;
+
+          const linkMsg = texto.match(/https?:\/\/\S+/i)?.[0];
+          if (linkMsg) {
+            tentarResponderLinkAfiliado(inst, jid, linkMsg).catch(() => {});
+          }
+
           if (/(?:quero|procurando|me\s*avisa|avisa\s*quando|alerta\s*de|buscando)/i.test(texto)) {
             const telefone = normalizarNumero(jid);
             if (telefone) {
@@ -700,6 +706,23 @@ async function enviarComPrazo(inst: InstanciaWa, jid: string, conteudo: Paramete
     }
     throw e;
   }
+}
+
+/**
+ * Cliente manda o link de um produto no privado -> respondemos so com o mesmo link,
+ * trocado pela nossa tag de afiliado. Silencioso quando a loja nao e reconhecida,
+ * nao e pagina de produto, ou a conversao falha por qualquer motivo.
+ */
+async function tentarResponderLinkAfiliado(inst: InstanciaWa, jid: string, url: string) {
+  const r = await fetch(`${APP_URL}/api/interno/link-afiliado`, {
+    method: "POST",
+    headers: CABECALHOS_PAINEL,
+    body: JSON.stringify({ url }),
+  });
+  if (!r.ok) return;
+  const dados = (await r.json()) as { convertido?: boolean; urlAfiliado?: string };
+  if (!dados.convertido || !dados.urlAfiliado) return;
+  await enviarComPrazo(inst, jid, { text: dados.urlAfiliado });
 }
 
 function resolverInstanciaParaEnvio(idDesejado?: string): InstanciaWa | undefined {

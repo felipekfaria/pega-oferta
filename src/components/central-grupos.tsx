@@ -731,6 +731,13 @@ function ConversaDoGrupo(props: {
           aoAvisar(`Pronto, ${nome} configurado.`);
           await Promise.all([carregar(), aoMudar()]);
         }}
+        aoRemover={async () => {
+          await api("DELETE", undefined, `?jid=${encodeURIComponent(g.jid)}`);
+          setConfigurando(false);
+          aoAvisar(`${nome} foi removido dos seus grupos.`);
+          props.aoVoltar();
+          await aoMudar();
+        }}
       />
 
       <Gaveta
@@ -799,10 +806,13 @@ function Configurar(props: {
   nichos: Array<{ id: string; nome: string }>;
   numerosDoGrupo: NumeroWhatsapp[];
   aoSalvar: (campos: Partial<GrupoCadastrado>) => Promise<void>;
+  aoRemover: () => Promise<void>;
 }) {
   const { grupo, nichos } = props;
   const [f, setF] = useState(grupo);
   const [salvando, setSalvando] = useState(false);
+  const [removendo, setRemovendo] = useState(false);
+  const [confirmandoRemover, setConfirmandoRemover] = useState(false);
   const [previaArte, setPreviaArte] = useState("");
   const [gerandoPrevia, setGerandoPrevia] = useState(false);
   const previaUrlRef = useRef("");
@@ -811,6 +821,7 @@ function Configurar(props: {
     if (props.aberto) {
       setF(grupo);
       setPreviaArte("");
+      setConfirmandoRemover(false);
     }
   }, [props.aberto, grupo]);
 
@@ -1058,6 +1069,46 @@ function Configurar(props: {
         >
           {salvando ? "Salvando..." : "Salvar"}
         </button>
+
+        <div className="border-t border-linha pt-5">
+          {!confirmandoRemover ? (
+            <button
+              type="button"
+              onClick={() => setConfirmandoRemover(true)}
+              className="h-11 w-full rounded-full border border-red-200 text-sm font-semibold text-red-600 hover:bg-red-50"
+            >
+              Remover este grupo
+            </button>
+          ) : (
+            <div className="rounded-[12px] border border-red-200 bg-red-50 p-3.5">
+              <p className="text-sm font-semibold text-red-700">
+                Remover {props.nome}? As ofertas deste grupo não vão mais ser enviadas.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  disabled={removendo}
+                  onClick={async () => {
+                    setRemovendo(true);
+                    await props.aoRemover();
+                    setRemovendo(false);
+                  }}
+                  className="h-10 flex-1 rounded-full bg-red-600 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {removendo ? "Removendo..." : "Sim, remover"}
+                </button>
+                <button
+                  type="button"
+                  disabled={removendo}
+                  onClick={() => setConfirmandoRemover(false)}
+                  className="h-10 flex-1 rounded-full border border-linha-forte text-sm font-semibold text-tinta hover:bg-rebaixo"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </form>
     </Gaveta>
   );

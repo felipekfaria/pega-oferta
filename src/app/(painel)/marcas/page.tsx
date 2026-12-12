@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ShopeeApiCard } from "@/components/shopee-api-card";
+import { MercadoLivreApiCard } from "@/components/mercadolivre-api-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Gaveta } from "@/components/ui/gaveta";
 import { IdentidadeMarcaCard } from "@/components/identidade-marca";
@@ -649,6 +650,7 @@ export default function MarcasPage() {
                   placeholder="seuusuario:12345678 (ou cole o link do ML)"
                   className="campo font-mono"
                 />
+                <MercadoLivreApiCard />
               </div>
             )}
             {(lojaFocada === "todas" || lojaFocada === "shopee") && (

@@ -12,7 +12,9 @@ import {
   GitBranch,
   Plus,
   RefreshCw,
+  Save,
   Shield,
+  Target,
   Trash2,
   Users,
 } from "lucide-react";
@@ -54,10 +56,15 @@ export default function CascataPage() {
   const [membros, setMembros] = useState("0");
   const [limite, setLimite] = useState("1000");
 
+  const [pixelMeta, setPixelMeta] = useState("");
+  const [salvandoPixel, setSalvandoPixel] = useState(false);
+  const [pixelSalvo, setPixelSalvo] = useState(false);
+
   const carregar = useCallback(async () => {
-    const [resCas, resWa] = await Promise.all([
+    const [resCas, resWa, resConfig] = await Promise.all([
       fetch("/api/cascata"),
       fetch("/api/whatsapp/baileys").catch(() => null),
+      fetch("/api/config").catch(() => null),
     ]);
     const dCas = (await resCas.json()) as { grupos: GrupoCascata[] };
     setGrupos(dCas.grupos || []);
@@ -67,7 +74,28 @@ export default function CascataPage() {
       setWaConectado(dWa.estado === "conectado");
       setTodosWa(dWa.grupos || []);
     }
+
+    if (resConfig && resConfig.ok) {
+      const dConfig = (await resConfig.json()) as { config?: { pixel_meta_id?: string } };
+      setPixelMeta(dConfig.config?.pixel_meta_id || "");
+    }
   }, []);
+
+  async function salvarPixel(e: React.FormEvent) {
+    e.preventDefault();
+    setSalvandoPixel(true);
+    try {
+      await fetch("/api/config", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pixel_meta_id: pixelMeta.trim() }),
+      });
+      setPixelSalvo(true);
+      setTimeout(() => setPixelSalvo(false), 1500);
+    } finally {
+      setSalvandoPixel(false);
+    }
+  }
 
   useEffect(() => {
     carregar();
@@ -332,6 +360,38 @@ export default function CascataPage() {
             ))}
           </div>
         )}
+      </section>
+
+      {/* PIXEL DA META PARA ANUNCIAR OS LINKS DE CASCATA */}
+      <section className="caixa p-5">
+        <div className="mb-3 flex items-center gap-2.5">
+          <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-rebaixo text-tinta">
+            <Target className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="font-display text-base font-bold text-tinta">Pixel da Meta (Facebook/Instagram Ads)</h2>
+            <p className="text-xs text-tinta-3">
+              Cole o ID do seu Pixel para medir quem clicou em &quot;Entrar no grupo&quot; vindo do anúncio. Use o link{" "}
+              <code className="rounded bg-rebaixo px-1 py-0.5 font-mono">/entrar/[slug]</code> como destino da
+              campanha — ele já é uma página real, não um redirecionamento direto.
+            </p>
+          </div>
+        </div>
+        <form onSubmit={salvarPixel} className="flex flex-wrap items-end gap-3">
+          <label className="flex-1 min-w-[220px] space-y-1">
+            <span className="text-xs font-semibold text-tinta-2">ID do Pixel</span>
+            <input
+              value={pixelMeta}
+              onChange={(e) => setPixelMeta(e.target.value)}
+              placeholder="Ex.: 1234567890123456"
+              className="campo font-mono"
+            />
+          </label>
+          <button type="submit" disabled={salvandoPixel} className="btn-primario">
+            {pixelSalvo ? <Check className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+            {salvandoPixel ? "Salvando..." : pixelSalvo ? "Salvo" : "Salvar"}
+          </button>
+        </form>
       </section>
 
       {/* BLOCO 2: LINKS DE CASCATA CRIADOS POR VOCE */}
