@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ShopeeApiCard } from "@/components/shopee-api-card";
 import { MercadoLivreApiCard } from "@/components/mercadolivre-api-card";
+import { OpenAiCard } from "@/components/openai-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Gaveta } from "@/components/ui/gaveta";
 import { IdentidadeMarcaCard } from "@/components/identidade-marca";
@@ -624,6 +625,7 @@ export default function MarcasPage() {
               </div>
             )}
 
+            {lojaFocada === "todas" && <OpenAiCard />}
             {(lojaFocada === "todas" || lojaFocada === "amazon") && (
               <div>
                 <label className="mb-1 block text-xs font-semibold text-tinta-2">

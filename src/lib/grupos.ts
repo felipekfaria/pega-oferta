@@ -89,6 +89,7 @@ export function getDbGrupos() {
     "ALTER TABLE grupos_auto ADD COLUMN ultimo_envio TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE grupos_auto ADD COLUMN arte_whatsapp TEXT NOT NULL DEFAULT 'original'",
     "ALTER TABLE grupos_auto ADD COLUMN arte_rede TEXT NOT NULL DEFAULT 'original'",
+    "ALTER TABLE grupos_auto ADD COLUMN membros_atual INTEGER NOT NULL DEFAULT 0",
   ]) {
     try {
       db.exec(sql);
@@ -353,6 +354,48 @@ export function removerGrupo(jid: string) {
   const db = getDbGrupos();
   db.prepare("DELETE FROM grupos_auto WHERE jid = ?").run(jid);
   db.prepare("DELETE FROM grupo_esteira WHERE jid = ?").run(jid);
+}
+
+/** Entrou/saiu do grupo (so a partir de quando o WhatsApp avisou, sem historico anterior). */
+export function registrarEventoGrupo(
+  jid: string,
+  tipo: "entrou" | "saiu",
+  quantidade: number,
+  membrosAtual?: number
+) {
+  const db = getDbGrupos();
+  db.prepare(
+    "INSERT INTO grupo_eventos (id, jid, tipo, quantidade, criado_em) VALUES (?, ?, ?, ?, ?)"
+  ).run(gerarId("gev"), jid, tipo, quantidade, new Date().toISOString());
+  if (membrosAtual != null) {
+    db.prepare("UPDATE grupos_auto SET membros_atual = ? WHERE jid = ?").run(membrosAtual, jid);
+  }
+}
+
+export interface AtividadeGrupo {
+  entradas_hoje: number;
+  saidas_hoje: number;
+  membros_atual: number;
+}
+
+export function atividadeDoGrupo(jid: string): AtividadeGrupo {
+  const db = getDbGrupos();
+  const somar = (tipo: "entrou" | "saiu") =>
+    (
+      db
+        .prepare(
+          "SELECT COALESCE(SUM(quantidade), 0) AS n FROM grupo_eventos WHERE jid = ? AND tipo = ? AND criado_em >= ?"
+        )
+        .get(jid, tipo, inicioDoDiaISO()) as { n: number }
+    ).n;
+  const membros = db.prepare("SELECT membros_atual FROM grupos_auto WHERE jid = ?").get(jid) as
+    | { membros_atual: number }
+    | undefined;
+  return {
+    entradas_hoje: somar("entrou"),
+    saidas_hoje: somar("saiu"),
+    membros_atual: membros?.membros_atual || 0,
+  };
 }
 
 /** Escolheu o nicho, as fontes dele ja passam a garimpar. */

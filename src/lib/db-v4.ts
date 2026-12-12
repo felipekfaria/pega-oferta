@@ -81,10 +81,24 @@ export function getDbV4() {
       detalhe TEXT NOT NULL DEFAULT '',
       criado_em TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS grupo_eventos (
+      id TEXT PRIMARY KEY,
+      jid TEXT NOT NULL,
+      tipo TEXT NOT NULL,
+      quantidade INTEGER NOT NULL DEFAULT 1,
+      criado_em TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_grupo_eventos_jid ON grupo_eventos (jid, criado_em);
   `);
 
   try {
     db.exec("ALTER TABLE ofertas ADD COLUMN origem_label TEXT NOT NULL DEFAULT ''");
+  } catch {
+    /* coluna ja existe */
+  }
+  try {
+    db.exec("ALTER TABLE ofertas ADD COLUMN legenda_ia TEXT NOT NULL DEFAULT ''");
   } catch {
     /* coluna ja existe */
   }

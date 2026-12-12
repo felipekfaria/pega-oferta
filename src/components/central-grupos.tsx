@@ -431,23 +431,37 @@ function ConversaDoGrupo(props: {
 }) {
   const { grupo: g, nome, aoMudar, aoAvisar } = props;
   const [esteira, setEsteira] = useState<Esteira | null>(null);
+  const [atividade, setAtividade] = useState<{ entradas_hoje: number; saidas_hoje: number; membros_atual: number } | null>(
+    null
+  );
   const [marcadas, setMarcadas] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [configurando, setConfigurando] = useState(false);
   const [vendoIgnoradas, setVendoIgnoradas] = useState(false);
   const fimRef = useRef<HTMLDivElement>(null);
   const primeiraCarga = useRef(true);
+  const ehRede = g.jid.startsWith("buffer:");
 
   const carregar = useCallback(async () => {
     const res = await fetch(`/api/grupos?esteira=${encodeURIComponent(g.jid)}`);
     if (res.ok) setEsteira((await res.json()) as Esteira);
   }, [g.jid]);
 
+  const carregarAtividade = useCallback(async () => {
+    if (ehRede) return;
+    const res = await fetch(`/api/grupos?atividade=${encodeURIComponent(g.jid)}`);
+    if (res.ok) setAtividade(await res.json());
+  }, [g.jid, ehRede]);
+
   useEffect(() => {
     carregar();
-    const id = window.setInterval(() => carregar().catch(() => {}), 8_000);
+    carregarAtividade();
+    const id = window.setInterval(() => {
+      carregar().catch(() => {});
+      carregarAtividade().catch(() => {});
+    }, 8_000);
     return () => window.clearInterval(id);
-  }, [carregar]);
+  }, [carregar, carregarAtividade]);
 
   // Como no WhatsApp: abre no fim da conversa
   useEffect(() => {
@@ -544,6 +558,22 @@ function ConversaDoGrupo(props: {
           </button>
         </div>
       </header>
+
+      {atividade && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-linha bg-superficie/60 px-3 py-2 text-xs sm:px-4">
+          <span className="rounded-full border border-linha-forte px-2.5 py-1 font-semibold text-tinta-2">
+            Entradas hoje <span className="text-ok">+{atividade.entradas_hoje}</span>
+          </span>
+          <span className="rounded-full border border-linha-forte px-2.5 py-1 font-semibold text-tinta-2">
+            Saídas hoje <span className="text-erro">-{atividade.saidas_hoje}</span>
+          </span>
+          {atividade.membros_atual > 0 && (
+            <span className="rounded-full border border-linha-forte px-2.5 py-1 font-semibold text-tinta-2">
+              Participantes <span className="text-tinta">{atividade.membros_atual}</span>
+            </span>
+          )}
+        </div>
+      )}
 
       {/* A conversa */}
       <div className="rolagem-wa min-h-0 flex-1 overflow-y-auto bg-[var(--wa-fundo)] px-3 py-4 sm:px-6">

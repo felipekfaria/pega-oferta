@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { NICHOS } from "@/lib/nichos";
 import {
   adicionarGrupo,
+  atividadeDoGrupo,
   atualizarGrupo,
   enviarDoGrupo,
   esteiraDoGrupo,
@@ -19,6 +20,8 @@ export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const jid = params.get("esteira");
   if (jid) return NextResponse.json(esteiraDoGrupo(jid));
+  const jidAtividade = params.get("atividade");
+  if (jidAtividade) return NextResponse.json(atividadeDoGrupo(jidAtividade));
   if (params.get("painel")) return NextResponse.json(esteiraUnica(params.get("grupo") || null));
   const resumo = new Map(resumoDosGrupos().map((r) => [r.jid, r]));
   return NextResponse.json({

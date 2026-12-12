@@ -610,6 +610,27 @@ async function conectarInstancia(id = "principal", nome?: string) {
       }
     });
 
+    // Entrou/saiu do grupo: avisa o painel pra ele contar (so dai pra frente, sem historico).
+    s.ev.on("group-participants.update", async (u) => {
+      const tipo = u.action === "add" ? "entrou" : u.action === "remove" ? "saiu" : null;
+      if (!tipo) return;
+      try {
+        let membrosAtual: number | undefined;
+        try {
+          membrosAtual = (await s.groupMetadata(u.id)).participants.length;
+        } catch {
+          /* segue sem o total */
+        }
+        fetch(`${APP_URL}/api/interno/grupo-evento`, {
+          method: "POST",
+          headers: CABECALHOS_PAINEL,
+          body: JSON.stringify({ jid: u.id, tipo, quantidade: u.participants.length, membros_atual: membrosAtual }),
+        }).catch(() => {});
+      } catch {
+        /* nao trava o resto do fluxo por causa disso */
+      }
+    });
+
     s.ev.on("messaging-history.set", async ({ messages }) => {
       for (const msg of messages || []) {
         const msgId = msg.key?.id;

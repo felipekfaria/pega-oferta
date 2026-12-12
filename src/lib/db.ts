@@ -56,6 +56,8 @@ export interface Oferta {
   texto_original: string;
   criado_em: string;
   enviada_em: string | null;
+  nichos?: string | null;
+  legenda_ia?: string;
 }
 
 export interface Conexao {

@@ -198,7 +198,8 @@ export function formatarMensagemOferta(
     imagem_url: string;
   },
   template: string,
-  extras?: { marca?: string; vitrine?: string }
+  extras?: { marca?: string; vitrine?: string },
+  legendaIa?: string
 ): string {
   const nomeLoja =
     NOMES_LOJAS[(oferta.loja as LojaDetectada) || "outra"] || oferta.loja;
@@ -257,7 +258,8 @@ export function formatarMensagemOferta(
     saida.push(substituida.replace(/[ \t]+$/g, ""));
   }
 
-  return saida.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const corpo = saida.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return legendaIa ? `${legendaIa}\n\n${corpo}` : corpo;
 }
 
 export async function parsearTextoOferta(
