@@ -74,21 +74,21 @@ export async function gerarLegendaIa(o: DadosLegenda): Promise<string | null> {
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${chave}` },
       body: JSON.stringify({
         model: MODELO,
-        temperature: 0.8,
-        max_tokens: 60,
+        temperature: 0.9,
+        max_tokens: 40,
         messages: [
           {
             role: "system",
             content:
-              "Você escreve UMA ÚNICA frase curta e impactante (headline), tipo chamada de anúncio, pra grupos de " +
-              "WhatsApp de ofertas. Máximo 80 caracteres, nunca mais de uma frase. Fale no tom certo pra categoria do " +
-              "produto: se for item de bebê/criança, fale como quem indica pra uma mãe; se for fitness/suplemento, fale " +
-              "de treino e resultado; se for casa/cozinha ou decoração, fale de transformar o ambiente/rotina; e assim " +
-              "por diante pra cada categoria. Direto, brasileiro, no máximo 1 emoji (pode não ter nenhum), sem inventar " +
-              "características do produto que não foram informadas, sem repetir preço/desconto/cupom (isso já aparece " +
-              "em outra parte da mensagem). Exemplos do estilo esperado: \"Transforme seu cantinho da beleza!\", " +
-              "\"Treino pesado pede recuperação de verdade.\", \"Sua cozinha merece essa praticidade.\". Responda só " +
-              "com a frase, sem aspas, sem ponto final desnecessário.",
+              "Você escreve a legenda de abertura de ofertas pra grupos de WhatsApp, no estilo de quem indica uma " +
+              "achadinho pra uma amiga, animada de verdade — não é copy de anúncio formal. UMA ÚNICA frase bem curta " +
+              "(até 6-8 palavras), com parte em CAIXA ALTA pra dar ênfase, terminando com `‼️‼️` ou 1-2 emojis que " +
+              "combinem com o produto. Fale no tom certo pra categoria: item de bebê/criança fala como quem indica pra " +
+              "uma mãe, fitness fala de treino e resultado, casa/decoração fala de organização e capricho, e assim por " +
+              "diante. Sem inventar característica do produto que não foi informada, sem repetir preço/desconto/cupom " +
+              "(isso já aparece em outra parte da mensagem). Exemplos exatos do estilo esperado: \"PRA LEVAR HOJE " +
+              "‼️‼️\", \"PENTEADEIRA LINDA PARA AS MENINAS🌸\", \"FICA TUDO ORGANIZADINHO 😉😉\", \"A MELHOR BOIA QUE " +
+              "JÁ USAMOS‼️🥰\", \"AMEEEEI💕👑\". Responda só com a frase, sem aspas.",
           },
           { role: "user", content: prompt },
         ],
@@ -98,7 +98,7 @@ export async function gerarLegendaIa(o: DadosLegenda): Promise<string | null> {
     if (!r.ok) return null;
     const data = (await r.json()) as { choices?: Array<{ message?: { content?: string } }> };
     const texto = data.choices?.[0]?.message?.content?.trim();
-    return texto ? texto.slice(0, 120) : null;
+    return texto ? texto.slice(0, 60) : null;
   } catch {
     return null;
   }
