@@ -54,10 +54,10 @@ export function emModoTeste(): boolean {
 }
 
 /** Fuso das travas. O servidor (ex.: Docker) costuma rodar em UTC; o horario do painel e o do Brasil. */
-const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
+export const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
 
 /** Hora, minuto e segundo de agora no fuso das travas. */
-function relogioNoFuso(): { h: number; m: number; s: number } {
+export function relogioNoFuso(): { h: number; m: number; s: number } {
   try {
     const partes = new Intl.DateTimeFormat("en-GB", {
       timeZone: FUSO,
@@ -405,6 +405,35 @@ export function checarTravas(ofertaId: string, mensagem: string): ResultadoDispa
 
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
 const enviosGrupoRecentes = new Map<string, number>();
+
+export interface ResultadoMensagemLivre {
+  ok: boolean;
+  detalhe: string;
+}
+
+/** Manda um texto livre (digitado na hora) direto pro grupo, sem passar pela esteira de ofertas. */
+export async function enviarMensagemLivre(destino: string, texto: string, instancia?: string): Promise<ResultadoMensagemLivre> {
+  if (emModoTeste()) {
+    return { ok: true, detalhe: MSG_MODO_TESTE };
+  }
+  try {
+    const res = await fetch(`${WA_URL}/enviar`, {
+      method: "POST",
+      signal: AbortSignal.timeout(100_000),
+      headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
+      body: JSON.stringify({
+        destino,
+        texto,
+        ...(instancia ? { instancia } : {}),
+      }),
+    });
+    const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string };
+    const ok = Boolean(res.ok && d.ok);
+    return { ok, detalhe: ok ? "Enviado." : d.erro || "Falha no envio." };
+  } catch {
+    return { ok: false, detalhe: "WhatsApp nao respondeu. Ele esta conectado? (rode npm run tudo)" };
+  }
+}
 
 export interface ResultadoDisparoGrupos {
   ok: boolean;

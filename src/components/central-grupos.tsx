@@ -28,6 +28,10 @@ export interface GrupoCadastrado {
   na_fila: number;
   descartadas: number;
   arte_whatsapp: "original" | "gerada";
+  agente_ativo: boolean;
+  agente_intervalo_horas: number;
+  agente_janela_ini: number;
+  agente_janela_fim: number;
 }
 
 export interface GrupoWhatsapp {
@@ -448,9 +452,28 @@ function ConversaDoGrupo(props: {
   const [enviando, setEnviando] = useState(false);
   const [configurando, setConfigurando] = useState(false);
   const [vendoIgnoradas, setVendoIgnoradas] = useState(false);
+  const [textoLivre, setTextoLivre] = useState("");
+  const [enviandoLivre, setEnviandoLivre] = useState(false);
   const fimRef = useRef<HTMLDivElement>(null);
   const primeiraCarga = useRef(true);
   const ehRede = g.jid.startsWith("buffer:");
+
+  const enviarMensagemLivre = useCallback(async () => {
+    const texto = textoLivre.trim();
+    if (!texto || enviandoLivre) return;
+    setEnviandoLivre(true);
+    try {
+      const r = (await api("POST", { acao: "mensagem_livre", jid: g.jid, texto })) as { ok?: boolean; detalhe?: string };
+      if (r.ok) {
+        setTextoLivre("");
+        aoAvisar(r.detalhe === "" || !r.detalhe ? "Mensagem enviada." : r.detalhe, "ok");
+      } else {
+        aoAvisar(r.detalhe || "Nao foi possivel enviar.", "alerta");
+      }
+    } finally {
+      setEnviandoLivre(false);
+    }
+  }, [textoLivre, enviandoLivre, g.jid, aoAvisar]);
 
   const carregar = useCallback(async () => {
     const res = await fetch(`/api/grupos?esteira=${encodeURIComponent(g.jid)}`);
@@ -753,6 +776,33 @@ function ConversaDoGrupo(props: {
         )}
       </div>
 
+      {!ehRede && (
+        <div className="flex items-center gap-2 border-t border-linha bg-superficie px-3 py-2 sm:px-4">
+          <input
+            type="text"
+            value={textoLivre}
+            onChange={(e) => setTextoLivre(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                enviarMensagemLivre();
+              }
+            }}
+            placeholder="Escreva uma mensagem para o grupo..."
+            disabled={enviandoLivre}
+            className="h-10 flex-1 rounded-full border border-linha-forte bg-fundo px-4 text-sm text-tinta outline-none focus:border-tinta-2 disabled:opacity-50"
+          />
+          <button
+            type="button"
+            disabled={enviandoLivre || !textoLivre.trim()}
+            onClick={enviarMensagemLivre}
+            className="h-10 rounded-full bg-[var(--wa-verde)] px-5 text-sm font-bold text-[var(--wa-verde-texto)] hover:brightness-95 disabled:opacity-50"
+          >
+            {enviandoLivre ? "Enviando..." : "Enviar"}
+          </button>
+        </div>
+      )}
+
       {/* Rodape, como a barra de digitar do WhatsApp */}
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-linha bg-superficie px-3 py-2.5 sm:px-4">
         {marcadas.length > 0 ? (
@@ -954,6 +1004,10 @@ function Configurar(props: {
             intervalo_envio_min: Math.max(1, f.intervalo_envio_min),
             instancia: f.instancia,
             arte_whatsapp: f.arte_whatsapp,
+            agente_ativo: f.agente_ativo,
+            agente_intervalo_horas: Math.max(1, f.agente_intervalo_horas),
+            agente_janela_ini: f.agente_janela_ini,
+            agente_janela_fim: f.agente_janela_fim,
           });
           setSalvando(false);
         }}
@@ -1152,6 +1206,76 @@ function Configurar(props: {
             </div>
           </Pergunta>
         )}
+
+        <Pergunta
+          numero={props.numerosDoGrupo.length > 1 ? 6 : 5}
+          titulo="Agente de IA no grupo"
+          ajuda="Manda mensagens de engajamento sozinho ao longo do dia (sem citar ofertas), além do que o envio automático já faz."
+        >
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={!f.agente_ativo}
+                onClick={() => setF({ ...f, agente_ativo: false })}
+                className={`h-11 rounded-[10px] border text-sm font-semibold transition ${
+                  !f.agente_ativo ? "border-tinta bg-tinta text-superficie" : "border-linha-forte text-tinta hover:bg-rebaixo"
+                }`}
+              >
+                Desligado
+              </button>
+              <button
+                type="button"
+                aria-pressed={f.agente_ativo}
+                onClick={() => setF({ ...f, agente_ativo: true })}
+                className={`h-11 rounded-[10px] border text-sm font-semibold transition ${
+                  f.agente_ativo ? "border-tinta bg-tinta text-superficie" : "border-linha-forte text-tinta hover:bg-rebaixo"
+                }`}
+              >
+                Ligado
+              </button>
+            </div>
+            {f.agente_ativo && (
+              <div className="space-y-2 text-[15px] text-tinta">
+                <label className="flex flex-wrap items-center gap-2">
+                  No máximo 1 mensagem a cada
+                  <input
+                    type="number"
+                    min={1}
+                    inputMode="numeric"
+                    value={f.agente_intervalo_horas || ""}
+                    onChange={(e) => setF({ ...f, agente_intervalo_horas: numero(e.target.value) })}
+                    className="campo !h-11 !w-20 text-center text-[15px]"
+                  />
+                  hora(s)
+                </label>
+                <label className="flex flex-wrap items-center gap-2">
+                  Só entre
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    inputMode="numeric"
+                    value={f.agente_janela_ini}
+                    onChange={(e) => setF({ ...f, agente_janela_ini: Math.min(23, numero(e.target.value)) })}
+                    className="campo !h-11 !w-16 text-center text-[15px]"
+                  />
+                  h e
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    inputMode="numeric"
+                    value={f.agente_janela_fim}
+                    onChange={(e) => setF({ ...f, agente_janela_fim: Math.min(23, numero(e.target.value)) })}
+                    className="campo !h-11 !w-16 text-center text-[15px]"
+                  />
+                  h
+                </label>
+              </div>
+            )}
+          </div>
+        </Pergunta>
 
         <button
           type="submit"

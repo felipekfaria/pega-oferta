@@ -38,6 +38,14 @@ export interface GrupoAuto {
   arte_whatsapp: "original" | "gerada";
   /** Imagem publicada no Facebook (Buffer): a foto original do produto ou a arte gerada (1080x1080, mesma identidade do WhatsApp). */
   arte_rede: "original" | "gerada";
+  /** Agente de IA que interage sozinho no grupo (mensagens de engajamento, fora da esteira de ofertas). */
+  agente_ativo: boolean;
+  /** De quantas em quantas horas o agente pode mandar uma mensagem (minimo 1h). */
+  agente_intervalo_horas: number;
+  /** Janela do dia em que o agente pode mandar, no fuso das travas (ex.: 9 as 21h). */
+  agente_janela_ini: number;
+  agente_janela_fim: number;
+  agente_ultimo_envio: string;
 }
 
 interface LinhaGrupo {
@@ -57,6 +65,11 @@ interface LinhaGrupo {
   criado_em: string;
   arte_whatsapp: string;
   arte_rede: string;
+  agente_ativo: number;
+  agente_intervalo_horas: number;
+  agente_janela_ini: number;
+  agente_janela_fim: number;
+  agente_ultimo_envio: string;
 }
 
 /** Status de uma oferta na esteira de UM grupo. */
@@ -90,6 +103,11 @@ export function getDbGrupos() {
     "ALTER TABLE grupos_auto ADD COLUMN arte_whatsapp TEXT NOT NULL DEFAULT 'original'",
     "ALTER TABLE grupos_auto ADD COLUMN arte_rede TEXT NOT NULL DEFAULT 'original'",
     "ALTER TABLE grupos_auto ADD COLUMN membros_atual INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE grupos_auto ADD COLUMN agente_ativo INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE grupos_auto ADD COLUMN agente_intervalo_horas INTEGER NOT NULL DEFAULT 3",
+    "ALTER TABLE grupos_auto ADD COLUMN agente_janela_ini INTEGER NOT NULL DEFAULT 9",
+    "ALTER TABLE grupos_auto ADD COLUMN agente_janela_fim INTEGER NOT NULL DEFAULT 21",
+    "ALTER TABLE grupos_auto ADD COLUMN agente_ultimo_envio TEXT NOT NULL DEFAULT ''",
   ]) {
     try {
       db.exec(sql);
@@ -245,7 +263,17 @@ function paraGrupo(l: LinhaGrupo): GrupoAuto {
     criado_em: l.criado_em,
     arte_whatsapp: l.arte_whatsapp === "gerada" ? "gerada" : "original",
     arte_rede: l.arte_rede === "gerada" ? "gerada" : "original",
+    agente_ativo: Boolean(l.agente_ativo),
+    agente_intervalo_horas: Math.max(1, Number(l.agente_intervalo_horas) || 3),
+    agente_janela_ini: Math.min(23, Math.max(0, Number(l.agente_janela_ini) || 0)),
+    agente_janela_fim: Math.min(23, Math.max(0, Number(l.agente_janela_fim) || 23)),
+    agente_ultimo_envio: l.agente_ultimo_envio || "",
   };
+}
+
+/** Marca que o agente de IA acabou de tentar mandar uma mensagem nesse grupo agora. */
+export function atualizarAgenteUltimoEnvio(jid: string) {
+  getDbGrupos().prepare("UPDATE grupos_auto SET agente_ultimo_envio = ? WHERE jid = ?").run(new Date().toISOString(), jid);
 }
 
 export function listarGrupos(): GrupoAuto[] {
@@ -289,6 +317,10 @@ export function atualizarGrupo(
       | "ativo"
       | "arte_whatsapp"
       | "arte_rede"
+      | "agente_ativo"
+      | "agente_intervalo_horas"
+      | "agente_janela_ini"
+      | "agente_janela_fim"
     >
   >
 ): GrupoAuto | null {
@@ -317,10 +349,15 @@ export function atualizarGrupo(
     ativo: parcial.ativo !== undefined ? parcial.ativo : atual.ativo,
     arte_whatsapp: parcial.arte_whatsapp === "gerada" || parcial.arte_whatsapp === "original" ? parcial.arte_whatsapp : atual.arte_whatsapp,
     arte_rede: parcial.arte_rede === "gerada" || parcial.arte_rede === "original" ? parcial.arte_rede : atual.arte_rede,
+    agente_ativo: parcial.agente_ativo !== undefined ? parcial.agente_ativo : atual.agente_ativo,
+    agente_intervalo_horas: Math.max(1, Math.round(num(parcial.agente_intervalo_horas ?? atual.agente_intervalo_horas, atual.agente_intervalo_horas))),
+    agente_janela_ini: Math.min(23, Math.max(0, Math.round(num(parcial.agente_janela_ini ?? atual.agente_janela_ini, atual.agente_janela_ini)))),
+    agente_janela_fim: Math.min(23, Math.max(0, Math.round(num(parcial.agente_janela_fim ?? atual.agente_janela_fim, atual.agente_janela_fim)))),
   };
   db.prepare(
     `UPDATE grupos_auto SET nome = ?, instancia = ?, nichos = ?, modo = ?, desconto_min = ?, por_ciclo = ?,
-       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ?, arte_whatsapp = ?, arte_rede = ? WHERE jid = ?`
+       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ?, arte_whatsapp = ?, arte_rede = ?,
+       agente_ativo = ?, agente_intervalo_horas = ?, agente_janela_ini = ?, agente_janela_fim = ? WHERE jid = ?`
   ).run(
     novo.nome,
     novo.instancia,
@@ -335,6 +372,10 @@ export function atualizarGrupo(
     Number(novo.ativo),
     novo.arte_whatsapp,
     novo.arte_rede,
+    Number(novo.agente_ativo),
+    novo.agente_intervalo_horas,
+    novo.agente_janela_ini,
+    novo.agente_janela_fim,
     jid
   );
   if (parcial.nichos !== undefined) ligarFontesDosNichos(novo.nichos);
