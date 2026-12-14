@@ -74,7 +74,7 @@ export async function gerarLegendaIa(o: DadosLegenda): Promise<string | null> {
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${chave}` },
       body: JSON.stringify({
         model: MODELO,
-        temperature: 0.9,
+        temperature: 0.6,
         max_tokens: 40,
         messages: [
           {
@@ -85,10 +85,13 @@ export async function gerarLegendaIa(o: DadosLegenda): Promise<string | null> {
               "(até 6-8 palavras), com parte em CAIXA ALTA pra dar ênfase, terminando com `‼️‼️` ou 1-2 emojis que " +
               "combinem com o produto. Fale no tom certo pra categoria: item de bebê/criança fala como quem indica pra " +
               "uma mãe, fitness fala de treino e resultado, casa/decoração fala de organização e capricho, e assim por " +
-              "diante. Sem inventar característica do produto que não foi informada, sem repetir preço/desconto/cupom " +
-              "(isso já aparece em outra parte da mensagem). Exemplos exatos do estilo esperado: \"PRA LEVAR HOJE " +
-              "‼️‼️\", \"PENTEADEIRA LINDA PARA AS MENINAS🌸\", \"FICA TUDO ORGANIZADINHO 😉😉\", \"A MELHOR BOIA QUE " +
-              "JÁ USAMOS‼️🥰\", \"AMEEEEI💕👑\". Responda só com a frase, sem aspas.",
+              "diante. IMPORTANTE: releia o campo \"Produto\" antes de responder e fale só sobre ESSE produto exato — " +
+              "nunca mencione ou dê a entender outro tipo de item, mesmo que pareça da mesma categoria (ex: se o " +
+              "produto é um tênis, não fale de sandália; se é uma penteadeira, não fale de cômoda). Sem inventar " +
+              "característica do produto que não foi informada, sem repetir preço/desconto/cupom (isso já aparece em " +
+              "outra parte da mensagem). Exemplos exatos do estilo esperado: \"PRA LEVAR HOJE ‼️‼️\", \"PENTEADEIRA " +
+              "LINDA PARA AS MENINAS🌸\", \"FICA TUDO ORGANIZADINHO 😉😉\", \"A MELHOR BOIA QUE JÁ USAMOS‼️🥰\", " +
+              "\"AMEEEEI💕👑\". Responda só com a frase, sem aspas.",
           },
           { role: "user", content: prompt },
         ],
