@@ -158,6 +158,53 @@ const handler = createMcpHandler(() => {
   );
 
   server.registerTool(
+    "listar_ofertas_suspeitas",
+    {
+      description:
+        "Lista ofertas onde o titulo e o link parecem ser de produtos diferentes (ex.: titulo fala de um " +
+        "tenis mas o link e de outro). Essas ofertas ficam retidas, fora da fila normal de envio, ate alguem " +
+        "decidir. Confira cada uma: o titulo descreve o mesmo produto do link (pelo nome/slug na URL)? Depois " +
+        "chame revisar_oferta_suspeita com a decisao.",
+      inputSchema: z.object({}),
+    },
+    async () => {
+      try {
+        return textoJson(await jsonDoPega("/api/v1/ofertas-suspeitas"));
+      } catch (e) {
+        return erroFerramenta(e);
+      }
+    }
+  );
+
+  server.registerTool(
+    "revisar_oferta_suspeita",
+    {
+      description:
+        "Decide uma oferta marcada como suspeita (titulo e link de produtos possivelmente diferentes). " +
+        "'liberar' quer dizer que voce conferiu e o titulo bate com o produto do link: ela volta a entrar na " +
+        "fila normal de envio dos grupos. 'descartar' quer dizer que o link realmente e de outro produto: ela " +
+        "e descartada de vez, nunca sera enviada. Use oferta_id de listar_ofertas_suspeitas.",
+      inputSchema: z.object({
+        oferta_id: z.string().describe("id da oferta, de listar_ofertas_suspeitas"),
+        decisao: z.enum(["liberar", "descartar"]),
+      }),
+    },
+    async ({ oferta_id, decisao }: { oferta_id: string; decisao: "liberar" | "descartar" }) => {
+      try {
+        return textoJson(
+          await jsonDoPega("/api/v1/ofertas-suspeitas", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ oferta_id, decisao }),
+          })
+        );
+      } catch (e) {
+        return erroFerramenta(e);
+      }
+    }
+  );
+
+  server.registerTool(
     "publicar_oferta_no_buffer",
     {
       description:

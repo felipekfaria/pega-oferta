@@ -251,13 +251,80 @@ export interface LinkDaLoja {
   urlLoja: string;
   urlAfiliado: string;
   loja: LojaDetectada;
+  /** Titulo e link parecem de produtos diferentes (ver linkMLSuspeitoDoTitulo): nao bloqueia, so marca pra revisar antes de enviar. */
+  suspeita: boolean;
+}
+
+const PARADAS_TITULO = new Set([
+  "de", "da", "do", "das", "dos", "e", "com", "para", "pra", "em", "a", "o", "as", "os",
+  "un", "unid", "unidade", "unidades", "kit", "original", "novo", "nova",
+]);
+
+/** Palavras significativas de um texto (sem acento, minusculas, sem stopwords, >=3 letras). */
+function palavrasChave(texto: string): Set<string> {
+  const normalizado = texto
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, " ");
+  return new Set(
+    normalizado
+      .split(/[\s-]+/)
+      .filter((p) => p.length >= 3 && !PARADAS_TITULO.has(p))
+  );
+}
+
+/** Numeros com 2+ digitos de um texto (capacidade, polegadas, modelo, voltagem etc). Ignora o ponto/virgula decimal ("30.1" e "301" contam como o mesmo numero). */
+function numerosRelevantes(texto: string): Set<string> {
+  const semSeparadorDecimal = texto.replace(/(\d)[.,](?=\d)/g, "$1");
+  return new Set((semSeparadorDecimal.match(/\d+/g) || []).filter((n) => n.length >= 2));
+}
+
+/**
+ * O feed de terceiro (Pechinchou/Promobit) as vezes manda um titulo e um link de produtos
+ * diferentes (bug deles, na montagem do proprio feed). No Mercado Livre o slug da URL e uma
+ * versao "slugificada" do titulo do anuncio real: se o titulo da oferta tem numero especifico
+ * (capacidade, polegadas, modelo) que nao aparece no slug, ou quase nenhuma palavra bate, o link
+ * provavelmente nao e desse produto. So roda pro Mercado Livre, onde o slug existe e e confiavel
+ * (Amazon usa ASIN, Shopee/AliExpress nao tem slug no link). Nao bloqueia a oferta (o sinal pode
+ * ser falso positivo, ex.: atributo que so aparece no titulo): so marca como suspeita, pra revisar.
+ */
+function extrairSlugML(urlLoja: string): string | null {
+  // Anuncio normal: produto.mercadolivre.com.br/MLB-123456-slug-do-produto-_JM
+  let m = urlLoja.match(/mercadolivre\.com\.br\/.*?MLB-?\d+-([a-z0-9-]+)/i);
+  if (m) return m[1];
+  // Pagina de catalogo: www.mercadolivre.com.br/slug-do-produto/p/MLB123456
+  m = urlLoja.match(/mercadolivre\.com\.br\/([a-z0-9-]+)\/p\/MLB\d+/i);
+  if (m) return m[1];
+  return null;
+}
+
+function linkMLSuspeitoDoTitulo(titulo: string, urlLoja: string): boolean {
+  const slugBruto = extrairSlugML(urlLoja);
+  if (!slugBruto) return false; // formato de URL que nao reconhecemos: nao suspeita por excesso de zelo
+  const slugTexto = slugBruto.replace(/-/g, " ");
+
+  const numsTitulo = numerosRelevantes(titulo);
+  if (numsTitulo.size > 0) {
+    const numsSlug = numerosRelevantes(slugTexto);
+    let numBateram = 0;
+    for (const n of numsTitulo) if (numsSlug.has(n)) numBateram++;
+    if (numBateram / numsTitulo.size < 0.5) return true;
+  }
+
+  const doTitulo = palavrasChave(titulo);
+  if (doTitulo.size === 0) return false;
+  const doSlug = palavrasChave(slugTexto);
+  let bateram = 0;
+  for (const p of doTitulo) if (doSlug.has(p)) bateram++;
+  return bateram / doTitulo.size < 0.3;
 }
 
 /**
  * Do link que o agregador entrega (com a tag DELE) ate o link da loja com a tag do usuario.
  * null = nao ha link de loja que de comissao pro usuario (ex.: vitrine /social/ do ML).
  */
-export async function linkDaLojaComTag(destino: string, marca: Marca): Promise<LinkDaLoja | null> {
+export async function linkDaLojaComTag(destino: string, marca: Marca, titulo?: string): Promise<LinkDaLoja | null> {
   let final = await seguirAteALoja(destino);
   // Vitrine de afiliado de terceiros no ML: abre a vitrine e pega o produto em destaque (sem a tag dele)
   if (ehVitrineML(final)) {
@@ -273,8 +340,10 @@ export async function linkDaLojaComTag(destino: string, marca: Marca): Promise<L
   if (!ehLojaOficial(loja)) return null;
   // Link curto da Shopee que nao abriu ate o produto: e o link do agregador (comissao dele). Descarta.
   if (linkCurtoShopee(final)) return null;
+  // Feed de terceiro com titulo e link de produtos diferentes (ver linkMLSuspeitoDoTitulo): nao bloqueia, so marca
+  const suspeita = loja === "mercadolivre" && Boolean(titulo) && linkMLSuspeitoDoTitulo(titulo!, final);
   const conv = await finalizarLinkAfiliado(converterLinkAfiliado(final, marca), final);
-  return { urlLoja: final, urlAfiliado: conv.urlAfiliado, loja: conv.loja };
+  return { urlLoja: final, urlAfiliado: conv.urlAfiliado, loja: conv.loja, suspeita };
 }
 
 async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoColeta> {
@@ -354,8 +423,8 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
       INSERT INTO ofertas (
         id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
         cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
-        cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
+        cliques, exemplo, origem_label, texto_original, criado_em, enviada_em, titulo_link_suspeito
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL, ?)
     `);
 
     for (const o of lista) {
@@ -402,7 +471,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         if (typeof liberarPromobit === "function") liberarPromobit();
         break;
       }
-      const link = destino ? await linkDaLojaComTag(destino, marca) : null;
+      const link = destino ? await linkDaLojaComTag(destino, marca, titulo) : null;
       if (!link) {
         if (destino) promobitSemLinkDeLoja.add(o.offerId);
         res.filtradas++;
@@ -445,7 +514,8 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         hashDedup,
         origemLabel,
         `${titulo} — ${o.storeName || ""}`.slice(0, 300),
-        criadoEm
+        criadoEm,
+        Number(link.suspeita)
       );
 
       if (cupom) {
@@ -603,8 +673,8 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
       INSERT INTO ofertas (
         id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
         cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
-        cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
+        cliques, exemplo, origem_label, texto_original, criado_em, enviada_em, titulo_link_suspeito
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL, ?)
     `);
 
     for (const p of lista) {
@@ -629,7 +699,7 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
       }
       const liberar = reservarDedup(hashDedup, titulo);
       try {
-        const lojaLink = await linkDaLojaComTag(link, marca);
+        const lojaLink = await linkDaLojaComTag(link, marca, titulo);
         // Sem link de loja que credite o usuario (ex.: vitrine /social/ do ML de terceiros)
         if (!lojaLink) {
           res.filtradas++;
@@ -673,7 +743,8 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
           hashDedup,
           p.store?.name ? `Pechinchou · ${p.store.name}` : "Pechinchou",
           `${titulo} — ${p.subcategory?.name || ""}`.slice(0, 300),
-          criadoEm
+          criadoEm,
+          Number(lojaLink.suspeita)
         );
         if (cupom) {
           registrarCupomAutomatico(cupom, loja, titulo);
