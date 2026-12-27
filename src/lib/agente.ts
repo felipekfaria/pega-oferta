@@ -1,12 +1,14 @@
 import type { Nivel } from "./api-tokens";
-import { CANAIS, canalDoDestino, canalValido, type Canal } from "./canais";
+import { gerarArteStory, lerModeloArte, validarModelo } from "./arte-story";
+import { REDES_BUFFER } from "./buffer";
+import { CANAIS, canalDoDestino, canalValido, PREFIXO_BUFFER, type Canal } from "./canais";
 import { criarOferta } from "./criar-oferta";
 import { abrirNotas, fichaDa } from "./curadoria";
 import type { Oferta } from "./db";
 import { anotar, desfazer, getDbDiario, lerDiario, retratoDaEsteira } from "./diario";
 import { emModoTeste } from "./disparador";
 import { destinosDaOferta, destinosDoFunil } from "./funil";
-import { enviarDoGrupo, moverNaEsteira } from "./grupos";
+import { enviarDoGrupo, listarGrupos, listarOfertasSuspeitas, moverNaEsteira, revisarOfertaSuspeita } from "./grupos";
 import { lerOfertas, saidasDaOferta, type FiltroEstado, type OrdemOfertas } from "./ofertas-tela";
 import { oQueEstaSeguro, segurar } from "./pausas";
 import { lerLista } from "./quebra";
@@ -184,6 +186,60 @@ export const FERRAMENTAS: Ferramenta[] = [
       if (l?.quem !== quem) throw new ErroAgente("Você só desfaz o que você mesmo fez.");
       if (l.volta.includes('"pausa"')) throw new ErroAgente("Só a pessoa solta o que está segurado.");
       return desfazer(id);
+    },
+  },
+  {
+    nome: "gerar_arte_oferta",
+    nivel: "ler",
+    descricao: "Gera a arte de story (1080x1920, JPEG em base64) de uma oferta, sem publicar nada. Pro agente revisar ou usar fora do Buffer.",
+    campos: { id: ID },
+    obrigatorios: ["id"],
+    fazer: async (a) => {
+      const o = pegar(a.id);
+      const jpeg = await gerarArteStory(o, lerModeloArte());
+      return { id: o.id, titulo: o.titulo, imagem_jpeg_base64: jpeg.toString("base64") };
+    },
+  },
+  {
+    nome: "listar_canais_buffer",
+    nivel: "ler",
+    descricao: "Canais de Outras Redes (Buffer) já ligados na Esteira, com o canal_id que por_na_fila/enviar_agora usam no campo canal.",
+    fazer: () =>
+      listarGrupos("redes").map((g) => ({
+        canal_id: g.jid.slice(PREFIXO_BUFFER.length),
+        destino: g.jid,
+        nome: g.nome,
+        rede: g.instancia,
+        rede_label: REDES_BUFFER[g.instancia] || g.instancia,
+        automatico: g.modo === "auto",
+        intervalo_min: g.intervalo_envio_min,
+      })),
+  },
+  {
+    nome: "listar_ofertas_suspeitas",
+    nivel: "ler",
+    descricao:
+      "Lista ofertas onde o título e o link parecem ser de produtos diferentes (ex.: título fala de um tênis mas o link é de outro). " +
+      "Essas ofertas ficam retidas, fora da fila normal de envio, até alguém decidir. Confira cada uma: o título descreve o mesmo " +
+      "produto do link (pelo nome/slug na URL)? Depois chame revisar_oferta_suspeita com a decisão.",
+    fazer: () => listarOfertasSuspeitas(),
+  },
+  {
+    nome: "revisar_oferta_suspeita",
+    nivel: "fila",
+    descricao:
+      "Decide uma oferta marcada como suspeita (título e link de produtos possivelmente diferentes). 'liberar' quer dizer que você " +
+      "conferiu e o título bate com o produto do link: ela volta a entrar na fila normal de envio dos grupos. 'descartar' quer dizer " +
+      "que o link realmente é de outro produto: ela é descartada de vez, nunca será enviada. Use id de listar_ofertas_suspeitas.",
+    campos: { id: ID, decisao: { type: "string", description: "liberar ou descartar.", enum: ["liberar", "descartar"] }, porque: PORQUE },
+    obrigatorios: ["id", "decisao", "porque"],
+    fazer: (a, quem) => {
+      const decisao = a.decisao === "liberar" || a.decisao === "descartar" ? a.decisao : null;
+      if (!decisao) throw new ErroAgente("decisao precisa ser 'liberar' ou 'descartar'.");
+      const ok = revisarOfertaSuspeita(texto(a.id), decisao);
+      if (!ok) throw new ErroAgente("Não achei essa oferta suspeita, ou ela já foi revisada.");
+      anotar({ quem, fez: `${decisao === "liberar" ? "Liberou" : "Descartou"} oferta suspeita ${a.id}`, porque: texto(a.porque, 300), ofertaId: texto(a.id) });
+      return { ok: true };
     },
   },
   {
