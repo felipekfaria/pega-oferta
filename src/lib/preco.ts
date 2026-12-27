@@ -55,11 +55,20 @@ const ABATIMENTO_DEPOIS = /R\$\s*\d[\d.,]*[ \t]*(?:(?:de|em)[ \t]+(?:desconto|cu
 
 const RE_VALOR = /R\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/i;
 
-export function extrairPrecos(texto: string): {
+/** Preco em euro ("€19,99", "19,99 €") lido com as mesmas regras do real. A moeda mostrada vem de moeda.ts. */
+function normalizarMoeda(texto: string): string {
+  return texto
+    .replace(/€[ \t]*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)/g, "R$ $1")
+    .replace(/(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)[ \t]*€/g, "R$ $1")
+    .replace(/\b(?:portes|envio)\b/gi, "frete");
+}
+
+export function extrairPrecos(original: string): {
   preco: number;
   precoAntigo: number | null;
   descontoPct: number | null;
 } {
+  const texto = original.includes("€") ? normalizarMoeda(original) : original;
   const fretes: number[] = [];
   const semFrete = texto.replace(RE_FRETE, (inteiro, meio: string, valor: string, pos: number) => {
     if (!falaDoFrete(meio)) return inteiro;

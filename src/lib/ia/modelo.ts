@@ -15,6 +15,8 @@ export interface PedidoIa {
   sistema: string;
   mensagens: MensagemIa[];
   maxTokens?: number;
+  /** So nos que falam /chat/completions. Modelo que pensa nao aceita. */
+  temperatura?: number;
   timeoutMs?: number;
 }
 export interface RespostaIa {
@@ -145,6 +147,7 @@ export async function chamar(p: PedidoIa): Promise<RespostaIa> {
       model: p.modelo,
       messages: [{ role: "system", content: p.sistema }, ...p.mensagens.map((m) => ({ role: m.papel === "usuario" ? "user" : "assistant", content: m.texto }))],
       ...(p.provedor === "openai" ? { max_completion_tokens: max } : { max_tokens: max }),
+      ...(p.temperatura === undefined ? {} : { temperature: p.temperatura }),
       ...(p.provedor === "openrouter" ? { usage: { include: true } } : {}),
     }),
   }, ms)) as {

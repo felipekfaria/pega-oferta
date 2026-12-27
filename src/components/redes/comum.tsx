@@ -1,7 +1,10 @@
 "use client";
 
+import { formatarPreco as reais } from "@/lib/moeda";
 import type { ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Facebook, Linkedin } from "lucide-react";
+
+export { reais };
 
 export type Posicao = "esquerda" | "centro" | "direita";
 export type Layout = "cartao" | "vitrine" | "etiqueta";
@@ -37,6 +40,7 @@ export interface Destino {
   rede: string;
   automatico: boolean;
   intervalo_min: number;
+  arte_rede: boolean;
   hoje: number;
   erros_hoje: number;
   ultimo: string | null;
@@ -151,9 +155,6 @@ export function quando(iso: string | null) {
   return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 }
 
-export function reais(v: number) {
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
 
 export function Paginacao({ pagina, paginas, onChange, total, rotulo }: { pagina: number; paginas: number; onChange: (p: number) => void; total: number; rotulo: string }) {
   return (

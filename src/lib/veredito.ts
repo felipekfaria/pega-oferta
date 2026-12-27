@@ -1,3 +1,4 @@
+import { formatarPreco } from "./moeda";
 import type { LeituraLoja } from "./leitura-loja";
 
 /** boa: conferida na loja. sem_conferir: nada errado, mas a loja nao deixou ver. */
@@ -38,8 +39,7 @@ export interface Julgamento {
   desconto: number;
 }
 
-const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-export const emReais = (v: number) => moeda.format(v).replace(/\u00a0/g, " ");
+export const emReais = formatarPreco;
 const pct = (preco: number, antigo: number) => (antigo > preco && preco > 0 ? Math.round((1 - preco / antigo) * 100) : 0);
 const CONDICAO = /\bpix\b|no app|pelo app|assinatura|recorr[eê]ncia|programe e poupe|primeira compra|\bmoedas\b/i;
 

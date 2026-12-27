@@ -1,4 +1,4 @@
-import { iaLigada, perguntar } from "./ia/config";
+import { escreverCurto, temIaDeTexto } from "./ia/texto-curto";
 import { emModoTeste, MSG_MODO_TESTE, mandarNoWhatsapp, relogioNoFuso } from "./disparador";
 import { atualizarAgenteUltimoEnvio, listarGrupos, type GrupoAuto } from "./grupos";
 import { canalDoDestino } from "./canais";
@@ -27,18 +27,14 @@ const SISTEMA_BASE =
 
 /** Pede pra IA uma mensagem curta de engajamento pro grupo (texto livre, sem oferta especifica). */
 export async function gerarMensagemEngajamento(): Promise<string | null> {
-  if (!iaLigada()) return null;
+  if (!temIaDeTexto()) return null;
 
   const { h } = relogioNoFuso();
   const periodo = h < 12 ? "manha" : h < 18 ? "tarde" : "noite";
   const tipo = TIPOS_DE_MENSAGEM[Math.floor(Math.random() * TIPOS_DE_MENSAGEM.length)];
 
   try {
-    const texto = await perguntar(
-      `${SISTEMA_BASE} Periodo do dia: ${periodo}.`,
-      [{ papel: "usuario", texto: `Escreva ${tipo}.` }],
-      60
-    );
+    const texto = await escreverCurto(`${SISTEMA_BASE} Periodo do dia: ${periodo}.`, `Escreva ${tipo}.`, 0.9);
     return texto ? texto.trim().slice(0, 300) : null;
   } catch {
     return null;
@@ -61,7 +57,7 @@ function podeAgora(g: GrupoAuto): boolean {
 
 /** Roda uma rodada do agente de engajamento: pra cada grupo elegivel agora, gera e manda uma mensagem. */
 export async function rodadaDoEngajamento(): Promise<{ enviadas: number }> {
-  if (!iaLigada()) return { enviadas: 0 };
+  if (!temIaDeTexto()) return { enviadas: 0 };
   const elegiveis = listarGrupos().filter((g) => canalDoDestino(g.jid) === "whatsapp" && podeAgora(g));
   let enviadas = 0;
   for (const g of elegiveis) {

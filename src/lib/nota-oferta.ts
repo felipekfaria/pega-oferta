@@ -1,3 +1,4 @@
+import { formatarPreco as reais } from "./moeda";
 import type { FichaLoja } from "./leitura-loja";
 import type { HistoricoPreco, Veredito } from "./veredito";
 
@@ -56,8 +57,6 @@ export const SEM_FATOS: Fatos = {
   pedidos: 0,
 };
 
-const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const reais = (v: number) => moeda.format(v).replace(/\u00a0/g, " ");
 const inteiro = (v: number) => v.toLocaleString("pt-BR");
 const entre = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const conta = (n: number, um: string, varios: string) => `${inteiro(n)} ${n === 1 ? um : varios}`;

@@ -5,6 +5,7 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
+import { imagemParaBuffer } from "./arte-whatsapp";
 import { textoParaRede } from "./texto-redes";
 
 const API = "https://api.buffer.com";
@@ -254,7 +255,8 @@ export async function publicarOfertaNoBuffer(
   canalId: string,
   rede: string,
   oferta: Oferta,
-  mensagem: string
+  mensagem: string,
+  usarArte = false
 ): Promise<{ ok: boolean; detalhe: string }> {
   let pediu = false;
   try {
@@ -270,7 +272,9 @@ export async function publicarOfertaNoBuffer(
       input.metadata = { instagram: { type: "story", shouldShareToFeed: false } };
     } else {
       input.text = textoParaRede(rede, oferta, mensagem);
-      if (/^https:\/\//i.test(oferta.imagem_url || "")) input.assets = [{ image: { url: oferta.imagem_url } }];
+      const imagem = await imagemParaBuffer(oferta, rede === "facebook" && usarArte);
+      if (imagem.jpeg) input.assets = [{ image: { id: await subirImagem(conta, imagem.jpeg) } }];
+      else if (/^https:\/\//i.test(imagem.url || "")) input.assets = [{ image: { url: imagem.url } }];
       if (rede === "facebook") input.metadata = { facebook: { type: "post" } };
     }
 

@@ -24,5 +24,5 @@ export function formatarPreco(valor: number): string {
   const c = CONFIG[MOEDA_ATUAL];
   return new Intl.NumberFormat(c.locale, { style: "currency", currency: c.iso })
     .format(valor)
-    .replace(/ /g, " ");
+    .replace(/\u00a0/g, " ");
 }

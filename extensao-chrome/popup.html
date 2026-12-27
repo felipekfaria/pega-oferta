@@ -77,7 +77,7 @@
       margin: 8px 0 4px;
       font-weight: 600;
     }
-    input {
+    input, select {
       width: 100%;
       background: #1c1b18;
       border: 1px solid #302e29;
@@ -128,7 +128,7 @@
     <img id="foto" alt="" />
     <div class="preview-info">
       <div id="tituloPreview" class="preview-titulo">Lendo pagina da loja...</div>
-      <div id="precoPreview" class="preview-preco">R$ --</div>
+      <div id="precoPreview" class="preview-preco">--</div>
     </div>
   </div>
 
@@ -143,8 +143,14 @@
 
   <div class="grid2">
     <div>
-      <label>Preco (R$)</label>
-      <input id="preco" placeholder="249,90" />
+      <label>Preco</label>
+      <div style="display:flex; gap:6px;">
+        <select id="moeda" style="width:64px; flex-shrink:0;">
+          <option value="R$">R$</option>
+          <option value="€">€</option>
+        </select>
+        <input id="preco" placeholder="249,90" />
+      </div>
     </div>
     <div>
       <label>Cupom (opcional)</label>

@@ -191,12 +191,12 @@ export const FERRAMENTAS: Ferramenta[] = [
   {
     nome: "gerar_arte_oferta",
     nivel: "ler",
-    descricao: "Gera a arte de story (1080x1920, JPEG em base64) de uma oferta, sem publicar nada. Pro agente revisar ou usar fora do Buffer.",
-    campos: { id: ID },
+    descricao: "Gera a arte de uma oferta (JPEG em base64), sem publicar nada. vertical: story 1080x1920. quadrado: 1080x1080.",
+    campos: { id: ID, formato: { type: "string", description: "vertical (padrão) ou quadrado.", enum: ["vertical", "quadrado"] } },
     obrigatorios: ["id"],
     fazer: async (a) => {
       const o = pegar(a.id);
-      const jpeg = await gerarArteStory(o, lerModeloArte());
+      const jpeg = await gerarArteStory(o, lerModeloArte(), a.formato === "quadrado" ? "quadrado" : "vertical");
       return { id: o.id, titulo: o.titulo, imagem_jpeg_base64: jpeg.toString("base64") };
     },
   },

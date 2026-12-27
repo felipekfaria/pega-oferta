@@ -15,6 +15,7 @@ import { linkComTagDoUsuario, linkDeLojaOficial } from "./afiliado";
 import { credenciaisShopee } from "./shopee-api";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { publicarOfertaNoBuffer } from "./buffer";
+import { imagemParaWhatsapp } from "./arte-whatsapp";
 import { lerRegrasRedes } from "./regras-redes";
 import { lerRegrasTelegram, postarNoTelegram } from "./telegram";
 
@@ -253,14 +254,14 @@ interface Saida {
   nada?: boolean;
 }
 
-export async function mandarNoWhatsapp(destino: string, texto: string, foto: string, instancia: string): Promise<Saida> {
+export async function mandarNoWhatsapp(destino: string, texto: string, foto: string, instancia: string, arteBase64 = ""): Promise<Saida> {
   try {
     const res = await fetch(`${WA_URL}/enviar`, {
       method: "POST",
       // O servico espera ate 25s uma reconexao e 60s o envio: passou disso, algo travou
       signal: AbortSignal.timeout(100_000),
       headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
-      body: JSON.stringify({ destino, texto, ...(instancia ? { instancia } : {}), ...(foto ? { imagem_url: foto } : {}) }),
+      body: JSON.stringify({ destino, texto, ...(instancia ? { instancia } : {}), ...(arteBase64 ? { imagem_base64: arteBase64 } : foto ? { imagem_url: foto } : {}) }),
     });
     const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string; id?: string; instancia?: string };
     const ok = Boolean(res.ok && d.ok);
@@ -311,7 +312,9 @@ export async function dispararOfertaEmGrupos(
       ? (db.prepare("SELECT * FROM conexoes WHERE id = ? AND ativa = 1").get(destino.slice(PREFIXO_CONEXAO.length)) as Conexao | undefined)
       : undefined;
     // Rastreamento: o link sai com a identificacao deste destino (tag, etiqueta, sub-ID)
-    const info = db.prepare("SELECT nome, instancia FROM grupos_auto WHERE jid = ?").get(destino) as { nome: string; instancia: string } | undefined;
+    const info = db.prepare("SELECT nome, instancia, arte_whatsapp, arte_rede FROM grupos_auto WHERE jid = ?").get(destino) as
+      | { nome: string; instancia: string; arte_whatsapp: string; arte_rede: string }
+      | undefined;
     const url = await linkDoDestino(oferta, destino, info?.nome || "", canal === "redes" ? info?.instancia || "" : canal);
     const daqui = url === oferta.url_afiliado ? oferta : { ...oferta, url_afiliado: url };
     const texto = custom ? custom.split(oferta.url_afiliado).join(url) : formatarMensagemOferta(daqui, (canal === "telegram" && lerRegrasTelegram().texto) || modelo, undefined, legendaIa || undefined);
@@ -320,10 +323,13 @@ export async function dispararOfertaEmGrupos(
     if (modoTeste) r = { ok: true, detalhe: MSG_MODO_TESTE };
     else {
       enviosGrupoRecentes.set(chave, Date.now());
-      if (canal === "redes") r = await publicarOfertaNoBuffer(destino.slice(PREFIXO_BUFFER.length), info?.instancia || "", daqui, texto);
+      if (canal === "redes") r = await publicarOfertaNoBuffer(destino.slice(PREFIXO_BUFFER.length), info?.instancia || "", daqui, texto, info?.arte_rede === "gerada");
       else if (canal === "telegram") r = await postarNoTelegram(info?.instancia || "", destino.slice(PREFIXO_TELEGRAM.length), texto, oferta.imagem_url);
       else if (destino.startsWith(PREFIXO_CONEXAO)) r = conexao ? await enviarParaConexao(conexao, texto, oferta.imagem_url) : { ok: false, detalhe: "Essa conexão não existe mais.", nada: true };
-      else r = await mandarNoWhatsapp(destino, texto, oferta.imagem_url, opcoes.instancia || "");
+      else {
+        const imagem = await imagemParaWhatsapp(daqui, info?.arte_whatsapp === "gerada");
+        r = await mandarNoWhatsapp(destino, texto, imagem.url || "", opcoes.instancia || "", imagem.base64);
+      }
       if (!r.ok) enviosGrupoRecentes.delete(chave);
     }
     resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });

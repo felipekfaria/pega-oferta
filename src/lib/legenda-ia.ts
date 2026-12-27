@@ -1,12 +1,12 @@
 import { getDb } from "./db";
+import { formatarPreco } from "./moeda";
 import { NICHOS_POR_ID } from "./nichos";
-import { iaLigada, perguntar } from "./ia/config";
 import { ErroIa } from "./ia/modelo";
+import { escreverCurto, temIaDeTexto } from "./ia/texto-curto";
 
 /**
  * Legenda gerada por IA: cada oferta ganha um texto no estilo de quem indica um achadinho pra
- * uma amiga, animada de verdade, em vez do template fixo. Usa a IA que a pessoa ja ligou (ver
- * src/lib/ia/config.ts). Sem IA ligada, ou se a chamada falhar, quem chamou cai de volta no
+ * uma amiga, animada de verdade, em vez do template fixo. Sem IA (ver ia/texto-curto), ou se a chamada falhar, quem chamou cai de volta no
  * template normal (ver formatarMensagemOferta).
  */
 
@@ -42,7 +42,7 @@ const SISTEMA =
 
 /** Pede pra IA uma legenda curta no estilo "amiga animada" pro tom do nicho da oferta. null = usar o template normal. */
 export async function gerarLegendaIa(o: DadosLegenda): Promise<string | null> {
-  if (!iaLigada()) return null;
+  if (!temIaDeTexto()) return null;
 
   const nichoId = (o.nichos || "").split(",").filter(Boolean)[0];
   const nomeNicho = nichoId ? NICHOS_POR_ID.get(nichoId)?.nome : undefined;
@@ -51,7 +51,7 @@ export async function gerarLegendaIa(o: DadosLegenda): Promise<string | null> {
   const prompt = [
     `Produto: ${o.titulo}`,
     `Loja: ${loja}`,
-    o.preco > 0 ? `Preço: R$ ${o.preco.toFixed(2)}` : "",
+    o.preco > 0 ? `Preço: ${formatarPreco(o.preco)}` : "",
     o.desconto_pct ? `Desconto: ${o.desconto_pct}%` : "",
     o.cupom ? `Cupom: ${o.cupom}` : "",
     nomeNicho ? `Categoria: ${nomeNicho}` : "",
@@ -60,10 +60,13 @@ export async function gerarLegendaIa(o: DadosLegenda): Promise<string | null> {
     .join("\n");
 
   try {
-    const texto = await perguntar(SISTEMA, [{ papel: "usuario", texto: prompt }], 60);
+    const texto = await escreverCurto(SISTEMA, prompt, 0.6);
     return texto ? texto.trim().slice(0, 60) : null;
   } catch (e) {
-    if (e instanceof ErroIa) return null;
+    if (e instanceof ErroIa) {
+      console.error("[legenda]", e.message);
+      return null;
+    }
     throw e;
   }
 }
@@ -83,7 +86,7 @@ export async function obterLegendaIa(oferta: {
   nichos?: string | null;
 }): Promise<string> {
   if (oferta.legenda_ia) return oferta.legenda_ia;
-  if (!iaLigada()) return "";
+  if (!temIaDeTexto()) return "";
   const legenda = await gerarLegendaIa({ ...oferta, nichos: oferta.nichos ?? null });
   if (legenda) {
     getDb().prepare("UPDATE ofertas SET legenda_ia = ? WHERE id = ?").run(legenda, oferta.id);

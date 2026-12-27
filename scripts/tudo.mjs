@@ -1,6 +1,13 @@
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+
+// Dois computadores com o mesmo WhatsApp derrubam a sessao um do outro: com a producao no Acer, o Mac nao sobe
+if (fs.existsSync(path.join(os.homedir(), "Library", "Application Support", "Eleven Server", "pega-oferta-br-origem-suspensa"))) {
+  console.log("[pega-oferta] Origem suspensa durante a migração para o Eleven Server.");
+  process.exit(0);
+}
 
 const filhos = [];
 let encerrando = false;
@@ -94,7 +101,7 @@ const pronto = !desenvolvimento && montarSePreciso();
 if (!desenvolvimento && !pronto) console.log("[tudo] Nao deu para preparar o painel. Subindo no modo de desenvolvimento, que e mais lento.");
 
 console.log(`[tudo] Subindo pega-oferta${pronto ? "" : " (desenvolvimento)"}: painel + WhatsApp...`);
-subir("web", process.execPath, [path.join(raiz, "node_modules", "next", "dist", "bin", "next"), pronto ? "start" : "dev", "-H", "127.0.0.1"], raiz, pronto ? PAINEL : "");
+subir("web", process.execPath, [path.join(raiz, "node_modules", "next", "dist", "bin", "next"), pronto ? "start" : "dev", "-H", process.env.PEGA_BIND || "127.0.0.1"], raiz, pronto ? PAINEL : "");
 
 // No Mac, o computador dormindo derruba o WhatsApp e para tudo. Enquanto o pega estiver rodando,
 // o caffeinate impede o Mac de dormir sozinho (a tela ainda apaga). PEGA_DEIXAR_DORMIR=1 desliga.

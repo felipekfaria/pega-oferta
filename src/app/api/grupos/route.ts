@@ -105,6 +105,8 @@ export async function PATCH(req: Request) {
     preco_min: n("preco_min"),
     preco_max: n("preco_max"),
     ativo: typeof body.ativo === "boolean" ? body.ativo : undefined,
+    arte_whatsapp: body.arte_whatsapp === "gerada" || body.arte_whatsapp === "original" ? body.arte_whatsapp : undefined,
+    arte_rede: body.arte_rede === "gerada" || body.arte_rede === "original" ? body.arte_rede : undefined,
     agente_ativo: typeof body.agente_ativo === "boolean" ? body.agente_ativo : undefined,
     agente_intervalo_horas: n("agente_intervalo_horas"),
     agente_janela_ini: n("agente_janela_ini"),

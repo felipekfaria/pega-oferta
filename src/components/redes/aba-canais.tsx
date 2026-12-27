@@ -170,6 +170,12 @@ export function AbaCanais({
                       </option>
                     ))}
                   </select>
+                  {c.rede === "facebook" && (
+                    <select aria-label={`Imagem em ${c.nome}`} value={d.arte_rede ? "gerada" : "original"} onChange={(e) => ajustarDestino(d, { arte_rede: e.target.value })} className="campo is-lista">
+                      <option value="original">Foto do produto</option>
+                      <option value="gerada">Minha arte</option>
+                    </select>
+                  )}
                   <Chave ligada={d.automatico} rotulo={`Envio automático em ${c.nome}`} disabled={ocupado === `auto${c.id}`} onClick={() => ajustarDestino(d, { modo: d.automatico ? "manual" : "auto" })} />
                   <button type="button" disabled={!!ocupado} className="is-perigo" onClick={() => acao("desligar", { canal_id: c.id }, `${c.nome} saiu do funil.`)}>
                     Tirar

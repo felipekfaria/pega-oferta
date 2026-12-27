@@ -1,3 +1,4 @@
+import { simboloMoeda } from "./moeda";
 import { gerarId, getConfigOperacao, expirarOfertasAntigas } from "./db";
 import { getDbV4 } from "./db-v4";
 import { versaoDoBanco } from "./versao";
@@ -38,6 +39,10 @@ export interface GrupoAuto {
   ativo: boolean;
   ultimo_envio: string;
   criado_em: string;
+  /** Imagem no WhatsApp: a foto do produto ou a arte quadrada. */
+  arte_whatsapp: "original" | "gerada";
+  /** O mesmo, para o Facebook. */
+  arte_rede: "original" | "gerada";
   /** Agente de IA que interage sozinho no grupo (mensagens de engajamento, fora da esteira de ofertas). */
   agente_ativo: boolean;
   /** De quantas em quantas horas o agente pode mandar uma mensagem (minimo 1h). */
@@ -63,6 +68,8 @@ interface LinhaGrupo {
   ativo: number;
   ultimo_envio: string;
   criado_em: string;
+  arte_whatsapp: string;
+  arte_rede: string;
   agente_ativo: number;
   agente_intervalo_horas: number;
   agente_janela_ini: number;
@@ -109,6 +116,8 @@ export function getDbGrupos() {
     "ALTER TABLE grupos_auto ADD COLUMN intervalo_envio_min INTEGER NOT NULL DEFAULT 5",
     "ALTER TABLE grupos_auto ADD COLUMN ultimo_envio TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE grupos_auto ADD COLUMN membros_atual INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE grupos_auto ADD COLUMN arte_whatsapp TEXT NOT NULL DEFAULT 'original'",
+    "ALTER TABLE grupos_auto ADD COLUMN arte_rede TEXT NOT NULL DEFAULT 'original'",
     "ALTER TABLE grupos_auto ADD COLUMN agente_ativo INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE grupos_auto ADD COLUMN agente_intervalo_horas INTEGER NOT NULL DEFAULT 3",
     "ALTER TABLE grupos_auto ADD COLUMN agente_janela_ini INTEGER NOT NULL DEFAULT 9",
@@ -312,6 +321,8 @@ function paraGrupo(l: LinhaGrupo): GrupoAuto {
     desconto_min: Number(l.desconto_min) || 0,
     por_ciclo: Math.max(1, Number(l.por_ciclo) || 1),
     intervalo_envio_min: Math.max(1, Number(l.intervalo_envio_min) || 5),
+    arte_whatsapp: l.arte_whatsapp === "gerada" ? "gerada" : "original",
+    arte_rede: l.arte_rede === "gerada" ? "gerada" : "original",
     lojas: (l.lojas || "").split(",").filter((x): x is LojaOficial => ehLojaOficial(x)),
     preco_min: Number(l.preco_min) || 0,
     preco_max: Number(l.preco_max) || 0,
@@ -369,6 +380,8 @@ export function atualizarGrupo(
       | "preco_min"
       | "preco_max"
       | "ativo"
+      | "arte_whatsapp"
+      | "arte_rede"
       | "agente_ativo"
       | "agente_intervalo_horas"
       | "agente_janela_ini"
@@ -399,6 +412,8 @@ export function atualizarGrupo(
     preco_min: num(parcial.preco_min ?? atual.preco_min, atual.preco_min),
     preco_max: num(parcial.preco_max ?? atual.preco_max, atual.preco_max),
     ativo: parcial.ativo !== undefined ? parcial.ativo : atual.ativo,
+    arte_whatsapp: parcial.arte_whatsapp ?? atual.arte_whatsapp,
+    arte_rede: parcial.arte_rede ?? atual.arte_rede,
     agente_ativo: parcial.agente_ativo !== undefined ? parcial.agente_ativo : atual.agente_ativo,
     agente_intervalo_horas: Math.max(1, Math.round(num(parcial.agente_intervalo_horas ?? atual.agente_intervalo_horas, atual.agente_intervalo_horas))),
     agente_janela_ini: Math.min(23, Math.max(0, Math.round(num(parcial.agente_janela_ini ?? atual.agente_janela_ini, atual.agente_janela_ini)))),
@@ -406,7 +421,7 @@ export function atualizarGrupo(
   };
   db.prepare(
     `UPDATE grupos_auto SET nome = ?, instancia = ?, nichos = ?, modo = ?, desconto_min = ?, por_ciclo = ?,
-       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ?,
+       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ?, arte_whatsapp = ?, arte_rede = ?,
        agente_ativo = ?, agente_intervalo_horas = ?, agente_janela_ini = ?, agente_janela_fim = ? WHERE jid = ?`
   ).run(
     novo.nome,
@@ -420,6 +435,8 @@ export function atualizarGrupo(
     novo.preco_min,
     novo.preco_max,
     Number(novo.ativo),
+    novo.arte_whatsapp,
+    novo.arte_rede,
     Number(novo.agente_ativo),
     novo.agente_intervalo_horas,
     novo.agente_janela_ini,
@@ -622,8 +639,8 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
   if (!(o.preco > 0) && !o.cupom) return "Sem preço";
   const desconto = Number(o.desconto_pct) || 0;
   if (g.desconto_min > 0 && desconto < g.desconto_min) return `Desconto ${desconto}% (mínimo ${g.desconto_min}%)`;
-  if (g.preco_min > 0 && o.preco < g.preco_min) return `Abaixo de R$ ${g.preco_min}`;
-  if (g.preco_max > 0 && o.preco > g.preco_max) return `Acima de R$ ${g.preco_max}`;
+  if (g.preco_min > 0 && o.preco < g.preco_min) return `Abaixo de ${simboloMoeda()} ${g.preco_min}`;
+  if (g.preco_max > 0 && o.preco > g.preco_max) return `Acima de ${simboloMoeda()} ${g.preco_max}`;
   if (regras && regras.nota_min > 0) {
     const { nota } = (notaDe ?? abrirNotas())(o);
     if (nota < regras.nota_min) return `Nota ${nota} (mínimo ${regras.nota_min})`;

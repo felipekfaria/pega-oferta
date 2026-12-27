@@ -119,7 +119,7 @@ export function ehPaginaDeProduto(url: string): boolean {
   if (!loja) return false;
   if (loja === "amazon") return /\/(dp|gp\/product|gp\/aw\/d)\/[A-Z0-9]{10}/i.test(url);
   if (loja === "mercadolivre") return /\/p\/MLB\d+|\/up\/MLBU\d+|MLB-?\d{7,}/i.test(url) && !ehVitrineML(url);
-  if (loja === "shopee") return /-i\.\d+\.\d+|\/product\/\d+\/\d+/.test(url);
+  if (loja === "shopee") return /-i\.\d+\.\d+|\/product\/\d+\/\d+|\/[^/?#]+\/\d+\/\d+(?:[/?#]|$)/.test(url);
   return /\/item\/\d+\.html/.test(url);
 }
 
@@ -486,9 +486,10 @@ export function converterLinkAfiliado(
     }
 
     if (loja === "shopee" && shp) {
-      u.searchParams.set("utm_source", `an_${shp}`);
-      u.searchParams.set("utm_medium", "affiliates");
-      return { urlAfiliado: u.toString(), loja, convertido: true };
+      const limpa = new URL(`${u.origin}${u.pathname}`);
+      limpa.searchParams.set("utm_source", `an_${shp}`);
+      limpa.searchParams.set("utm_medium", "affiliates");
+      return { urlAfiliado: limpa.toString(), loja, convertido: true };
     }
 
     // AliExpress Portals: a chave da conta (aff_short_key) vai no deep link oficial

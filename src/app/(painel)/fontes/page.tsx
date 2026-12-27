@@ -71,6 +71,11 @@ function volta(iso: string) {
   return d.toDateString() === new Date().toDateString() ? hora : `${d.toLocaleDateString("pt-BR", { weekday: "short" })}, ${hora}`;
 }
 
+const CATALOGOS = {
+  shopee: { nome: "Shopee · Catálogo Oficial de Ofertas", url: "https://open-api.affiliate.shopee.com.br/graphql" },
+  mercadolivre: { nome: "Mercado Livre · Catálogo Oficial de Ofertas", url: "https://api.mercadolibre.com/sites/MLB/search?q=oferta" },
+};
+
 export default function FontesPage() {
   const [fontes, setFontes] = useState<Fonte[]>([]);
   const [paradas, setParadas] = useState<Paradas>({ sites: [], fontes: {} });
@@ -96,9 +101,9 @@ export default function FontesPage() {
   const [awinConectada, setAwinConectada] = useState(false);
   const [salvandoAwin, setSalvandoAwin] = useState(false);
 
-  // Catalogo oficial da Shopee (productOfferV2): AppID/Secret ja ficam em Marcas, aqui so ativa a fonte
-  const [shopeeFonteAtiva, setShopeeFonteAtiva] = useState(false);
-  const [ativandoShopee, setAtivandoShopee] = useState(false);
+  // Catalogos oficiais: as chaves ficam em Marcas, aqui so liga a fonte
+  const [ligandoCatalogo, setLigandoCatalogo] = useState("");
+  const catalogoLigado = (loja: string) => fontes.some((f) => f.ativa && f.url === CATALOGOS[loja as keyof typeof CATALOGOS]?.url);
 
   // Novo feed RSS
   const [rssNome, setRssNome] = useState("");
@@ -127,7 +132,6 @@ export default function FontesPage() {
     setFontes(df.fontes || []);
     setParadas(df.paradas);
     setBuscaMin(df.busca_min);
-    setShopeeFonteAtiva((df.fontes || []).some((f) => /open-api\.affiliate\.shopee\.com\.br/i.test(f.url) && f.ativa));
 
     if (resWa && resWa.ok) {
       const dw = (await resWa.json()) as {
@@ -154,24 +158,18 @@ export default function FontesPage() {
     carregar();
   }, [carregar]);
 
-  async function ativarFonteShopee() {
-    setAtivandoShopee(true);
+  async function ligarCatalogo(loja: "shopee" | "mercadolivre") {
+    setLigandoCatalogo(loja);
     try {
-      await fetch("/api/fontes", {
+      const r = await fetch("/api/fontes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nome: "Shopee · Catálogo Oficial de Ofertas",
-          tipo: "rss",
-          url: "https://open-api.affiliate.shopee.com.br/graphql",
-          loja_padrao: "shopee",
-          intervalo_min: 20,
-        }),
+        body: JSON.stringify({ ...CATALOGOS[loja], tipo: "rss", loja_padrao: loja, intervalo_min: 20 }),
       });
-      setShopeeFonteAtiva(true);
+      if (!r.ok) setAviso("Não deu para ligar o catálogo agora.");
       await carregar();
     } finally {
-      setAtivandoShopee(false);
+      setLigandoCatalogo("");
     }
   }
 
@@ -534,14 +532,15 @@ export default function FontesPage() {
                           {awinConectada ? "Trocar chave" : "Ligar"}
                         </button>
                       )}
-                      {api.id === "shopee" && !shopeeFonteAtiva && (
-                        <button type="button" onClick={ativarFonteShopee} disabled={ativandoShopee}>
-                          {ativandoShopee ? "Ligando..." : "Ligar catálogo"}
-                        </button>
-                      )}
-                      {api.id === "shopee" && shopeeFonteAtiva && <span className="dica">Importando automático</span>}
-                      {api.id !== "awin" && api.id !== "shopee" && <Link href={`/marcas${api.id === "lomadee" ? "" : `#${api.id}`}`}>Sua tag</Link>}
-                      {api.id === "shopee" && <Link href="/marcas#shopee">Sua tag</Link>}
+                      {(api.id === "shopee" || api.id === "mercadolivre") &&
+                        (catalogoLigado(api.id) ? (
+                          <span className="dica">Importando automático</span>
+                        ) : (
+                          <button type="button" onClick={() => ligarCatalogo(api.id as keyof typeof CATALOGOS)} disabled={!!ligandoCatalogo}>
+                            {ligandoCatalogo === api.id ? "Ligando" : "Ligar catálogo"}
+                          </button>
+                        ))}
+                      {api.id !== "awin" && <Link href={`/marcas${api.id === "lomadee" ? "" : `#${api.id}`}`}>Sua tag</Link>}
                       <a href={api.docUrl} target="_blank" rel="noreferrer">
                         Manual
                       </a>

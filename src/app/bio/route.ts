@@ -1,3 +1,4 @@
+import { formatarPreco as reais } from "@/lib/moeda";
 import { getDb, type Oferta } from "@/lib/db";
 import { lerModeloArte } from "@/lib/arte-story";
 import { limparTituloOferta } from "@/lib/parser";
@@ -12,7 +13,6 @@ const NOME_LOJA: Record<string, string> = { amazon: "Amazon", mercadolivre: "Mer
 function esc(v: string) {
   return v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
 }
-const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 /** As ofertas que foram para o Instagram nos ultimos 7 dias, mais recentes primeiro. */
 function ofertasDosStories(): Oferta[] {

@@ -2,6 +2,8 @@
  * Texto da oferta para cada rede do Buffer. Sem dependencias.
  */
 
+import { formatarPreco as reais } from "./moeda";
+
 export interface OfertaTexto {
   titulo: string;
   preco: number;
@@ -19,10 +21,6 @@ export function semMarcacao(texto: string): string {
     .split(/(https?:\/\/\S+)/i)
     .map((parte, i) => (i % 2 === 1 ? parte : parte.replace(/([*_~])(\S(?:[^\n]*?\S)?)\1/g, "$2")))
     .join("");
-}
-
-function reais(v: number) {
-  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v).replace(/ /g, " ");
 }
 
 /** Texto curto para redes com limite apertado. tamanhoLink: quanto o link conta (no X, sempre 23). */

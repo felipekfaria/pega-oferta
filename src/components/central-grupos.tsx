@@ -10,6 +10,7 @@ import { Opcoes } from "@/components/ui/opcoes";
 import { Aviso } from "@/components/ui/aviso";
 import { Chave } from "@/components/ui/chave";
 import { ehCanalDoZap } from "@/lib/canais";
+import { formatarPreco } from "@/lib/moeda";
 
 // Os grupos na lista e um aberto do lado: as ofertas dele como mensagens (as que ja foram e as proximas a sair),
 // o que ele aceita e o que nao combinou.
@@ -33,6 +34,7 @@ export interface GrupoCadastrado {
   na_fila: number;
   /** Foto do grupo no WhatsApp. */
   foto?: string;
+  arte_whatsapp: "original" | "gerada";
   agente_ativo: boolean;
   agente_intervalo_horas: number;
   agente_janela_ini: number;
@@ -97,7 +99,7 @@ function horaCurta(iso: string) {
 }
 
 function moeda(v: number) {
-  return v > 0 ? v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "";
+  return v > 0 ? formatarPreco(v) : "";
 }
 
 function formatarDiaBr(diaIso: string) {
@@ -579,6 +581,24 @@ function Configurar(props: {
   const [f, setF] = useState(props.grupo);
   const [tirando, setTirando] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const [previa, setPrevia] = useState("");
+  const [gerando, setGerando] = useState(false);
+  const [erroPrevia, setErroPrevia] = useState("");
+  useEffect(() => () => URL.revokeObjectURL(previa), [previa]);
+
+  async function verPrevia() {
+    setGerando(true);
+    setErroPrevia("");
+    try {
+      const r = await fetch("/api/buffer/previa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ formato: "quadrado" }) });
+      if (!r.ok) throw new Error();
+      setPrevia(URL.createObjectURL(await r.blob()));
+    } catch {
+      setErroPrevia("Não deu para gerar a prévia agora.");
+    } finally {
+      setGerando(false);
+    }
+  }
 
   const lojasMarcadas = f.lojas.length ? f.lojas : LOJAS.map((l) => l.id);
   const trocarLoja = (id: string) => {
@@ -606,6 +626,7 @@ function Configurar(props: {
           por_ciclo: Math.max(1, f.por_ciclo),
           intervalo_envio_min: Math.max(1, f.intervalo_envio_min),
           instancia: f.instancia,
+          arte_whatsapp: f.arte_whatsapp,
           agente_ativo: f.agente_ativo,
           agente_intervalo_horas: Math.max(1, f.agente_intervalo_horas),
           agente_janela_ini: f.agente_janela_ini,
@@ -623,6 +644,22 @@ function Configurar(props: {
       />
       <h3>Lojas</h3>
       <Opcoes rotulo="Lojas" opcoes={LOJAS} ligada={(id) => lojasMarcadas.includes(id)} trocar={trocarLoja} />
+      <h3>Imagem da oferta</h3>
+      <Opcoes
+        rotulo="Imagem da oferta"
+        opcoes={[{ id: "original", nome: "Foto do produto" }, { id: "gerada", nome: "Minha arte" }]}
+        ligada={(id) => id === f.arte_whatsapp}
+        trocar={(id) => setF({ ...f, arte_whatsapp: id === "gerada" ? "gerada" : "original" })}
+      />
+      {f.arte_whatsapp === "gerada" && (
+        <div className="mt-3">
+          <button type="button" className="fn-bot" disabled={gerando} onClick={verPrevia}>
+            {gerando ? "Gerando" : "Ver prévia"}
+          </button>
+          {erroPrevia && <p role="alert" className="mt-2 text-[13px]">{erroPrevia}</p>}
+          {previa && <img src={previa} alt="Prévia da arte" className="mt-3 aspect-square w-64 max-w-full rounded-[12px]" />}
+        </div>
+      )}
       <h3>Agente de engajamento</h3>
       <p className="text-[13px] text-tinta-3">Manda mensagens simpáticas sozinho ao longo do dia (sem citar ofertas), além do envio automático.</p>
       <Opcoes

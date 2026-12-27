@@ -31,6 +31,7 @@ export function Convites({ gruposWa, conectado, avisar }: { gruposWa: GrupoWa[];
   const [puxando, setPuxando] = useState("");
   const [copiado, setCopiado] = useState("");
   const [f, setF] = useState(NOVO);
+  const [pixel, setPixel] = useState("");
 
   const carregar = useCallback(async () => {
     const d = (await fetch("/api/cascata").then((r) => r.json())) as { grupos?: GrupoConvite[] };
@@ -39,6 +40,19 @@ export function Convites({ gruposWa, conectado, avisar }: { gruposWa: GrupoWa[];
   useEffect(() => {
     carregar();
   }, [carregar]);
+
+  useEffect(() => {
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then((d: { config?: { pixel_meta_id?: string } }) => setPixel(d.config?.pixel_meta_id || ""))
+      .catch(() => {});
+  }, []);
+
+  async function salvarPixel(e: React.FormEvent) {
+    e.preventDefault();
+    const r = await fetch("/api/config", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pixel_meta_id: pixel }) }).catch(() => null);
+    avisar(r?.ok ? (pixel ? "Pixel salvo." : "Pixel desligado.") : "Não consegui salvar o pixel.", Boolean(r?.ok));
+  }
 
   const guardar = (corpo: Record<string, unknown>) => fetch("/api/cascata", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
 
@@ -149,7 +163,17 @@ export function Convites({ gruposWa, conectado, avisar }: { gruposWa: GrupoWa[];
                 })}
               </ul>
             </section>
-          ))
+          )).concat(
+            <form key="pixel" onSubmit={salvarPixel} className="formu text-left">
+              <label>
+                Pixel da Meta, para medir os anúncios
+                <input value={pixel} onChange={(e) => setPixel(e.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="1234567890123456" className="campo" />
+              </label>
+              <button type="submit" className="fn-bot">
+                Salvar pixel
+              </button>
+            </form>
+          )
         )
       ) : parte === "whatsapp" ? (
         <div className="linhas">
