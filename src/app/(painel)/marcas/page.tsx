@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ShopeeApi } from "@/components/shopee-api";
 import { MercadoLivreFoto } from "@/components/mercado-livre-foto";
+import { MercadoLivreApiCard } from "@/components/mercadolivre-api-card";
 import { Aviso } from "@/components/ui/aviso";
 import { useAssunto } from "@/components/galpao/balcao";
 import { Folha } from "@/components/galpao/folha";
@@ -404,6 +405,7 @@ export default function MarcasPage() {
               </a>
             </div>
             {loja.id === "mercadolivre" && <MercadoLivreFoto />}
+            {loja.id === "mercadolivre" && <MercadoLivreApiCard />}
             {loja.id === "shopee" && <ShopeeApi />}
         </Folha>
       )}

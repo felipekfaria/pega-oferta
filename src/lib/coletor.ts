@@ -24,6 +24,7 @@ import { fetchSeguro } from "./rede-segura";
 import { finalizarLinkAfiliado } from "./shopee-api";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
 import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram } from "./telegram-publico";
+import { buscarItensMercadoLivre, type MLItemBusca } from "./mercadolivre-api";
 
 export interface ResultadoColeta {
   fonte_id: string;
@@ -805,6 +806,99 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
   }
 }
 
+/**
+ * Catalogo oficial do Mercado Livre (sites/MLB/search, AppID/Secret ja conectados em
+ * Contas de Afiliado). Busca por palavra-chave direto no catalogo, sem depender de link de
+ * grupo de WhatsApp ou de feed de terceiro.
+ */
+async function coletarMercadoLivreOfertas(fonte: Fonte, marca: Marca): Promise<ResultadoColeta> {
+  const db = getDb();
+  const res: ResultadoColeta = { fonte_id: fonte.id, fonte_nome: fonte.nome, lidas: 0, novas: 0, duplicadas: 0, filtradas: 0 };
+
+  // Cada chamada traz ate 50 itens: respeita o intervalo_min da propria fonte pra nao inundar a
+  // fila so com ML a cada 20s.
+  if (fonte.ultima_coleta) {
+    const minutosDesde = (Date.now() - new Date(fonte.ultima_coleta).getTime()) / 60_000;
+    if (minutosDesde < (fonte.intervalo_min || 20)) return res;
+  }
+
+  let query = "oferta";
+  try {
+    query = new URL(fonte.url).searchParams.get("q")?.trim() || query;
+  } catch {
+    /* usa o padrao */
+  }
+
+  const r = await buscarItensMercadoLivre(query, 0, 50);
+  if (!r.ok) {
+    res.erro = r.erro;
+    return res;
+  }
+  res.lidas = r.itens.length;
+
+  const insertStmt = db.prepare(`
+    INSERT INTO ofertas (
+      id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
+      cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
+      cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
+  `);
+
+  for (const item of r.itens as MLItemBusca[]) {
+    const titulo = limparTituloOferta(item.title || "").slice(0, 140);
+    const preco = Number(item.price) || 0;
+    const precoAntigo = Number(item.original_price) || 0;
+    const descontoPct =
+      precoAntigo > preco && preco > 0 ? Math.round(100 - (preco / precoAntigo) * 100) : 0;
+
+    if (!titulo || !item.permalink || preco <= 0) {
+      res.filtradas++;
+      continue;
+    }
+    if (!passaNosFiltros(titulo, preco, marca)) {
+      res.filtradas++;
+      continue;
+    }
+
+    const hashDedup = `mercadolivre:${item.id}`;
+    if (jaExisteRecente(hashDedup, titulo, item.permalink)) {
+      res.duplicadas++;
+      continue;
+    }
+    const liberar = reservarDedup(hashDedup, titulo);
+    try {
+      const conv = converterLinkAfiliado(item.permalink, marca);
+      insertStmt.run(
+        gerarId("ofr"),
+        marca.id,
+        fonte.id,
+        titulo,
+        "mercadolivre",
+        preco,
+        precoAntigo || null,
+        descontoPct || null,
+        "",
+        item.permalink,
+        conv.urlAfiliado,
+        item.thumbnail || "",
+        hashDedup,
+        fonte.nome,
+        `${titulo} — ${item.seller?.nickname || ""}`.slice(0, 300),
+        new Date().toISOString()
+      );
+      registrarPrecoHistorico(hashDedup, preco);
+      res.novas++;
+    } finally {
+      liberar();
+    }
+  }
+
+  db.prepare(
+    "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
+  ).run(new Date().toISOString(), res.novas, fonte.id);
+  return res;
+}
+
 export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
   const db = getDb();
   const res: ResultadoColeta = {
@@ -844,6 +938,9 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
   }
   if (/api\.awin\.com\/publisher\//i.test(fonte.url)) {
     return coletarAwinPromotions(fonte);
+  }
+  if (/api\.mercadolibre\.com\/sites\/MLB\/search/i.test(fonte.url)) {
+    return coletarMercadoLivreOfertas(fonte, marca);
   }
   // Canal publico do Telegram (t.me/canal): le a previa publica, sem login nem numero
   const canalTelegram = /^(https?:\/\/)?(www\.)?(t|telegram)\.me\//i.test(fonte.url) ? canalTelegramDaUrl(fonte.url) : null;

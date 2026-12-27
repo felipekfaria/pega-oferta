@@ -1,25 +1,26 @@
 import { NextResponse } from "next/server";
 import { usuarioAtual } from "@/lib/auth";
-import { abrirLoginMercadoLivre, lerEstadoMercadoLivre } from "@/lib/mercado-livre";
+import {
+  buscarItensMercadoLivre,
+  salvarCredenciaisMercadoLivre,
+  statusMercadoLivreApi,
+} from "@/lib/mercadolivre-api";
 
 export const dynamic = "force-dynamic";
 
-/** Situacao do Chrome do Mercado Livre usado para ler a foto dos produtos. */
 export async function GET() {
   if (!(await usuarioAtual())) return NextResponse.json({ erro: "Entre no painel." }, { status: 401 });
-  return NextResponse.json(lerEstadoMercadoLivre());
+  return NextResponse.json(statusMercadoLivreApi());
 }
 
-/** Abre o Chrome do pega no Mercado Livre para fazer login. */
-export async function POST() {
+/** Salva App ID e Client Secret e ja testa buscando um item de verdade. */
+export async function PATCH(req: Request) {
   if (!(await usuarioAtual())) return NextResponse.json({ erro: "Entre no painel." }, { status: 401 });
-  try {
-    const acesso = await abrirLoginMercadoLivre();
-    return NextResponse.json({ ok: true, acesso });
-  } catch {
-    return NextResponse.json(
-      { erro: "Não achei o Google Chrome nem o Microsoft Edge no computador que roda o pega-oferta." },
-      { status: 502 }
-    );
-  }
+  const body = (await req.json().catch(() => ({}))) as { app_id?: string; secret?: string };
+  salvarCredenciaisMercadoLivre(body.app_id || "", body.secret);
+  const status = statusMercadoLivreApi();
+  if (!status.configurado) return NextResponse.json({ ...status, teste: null });
+  const r = await buscarItensMercadoLivre("oferta", 0, 1);
+  const teste = r.ok ? { ok: true, link: r.itens[0]?.permalink || "(sem resultado, mas a API respondeu)" } : r;
+  return NextResponse.json({ ...status, teste });
 }
