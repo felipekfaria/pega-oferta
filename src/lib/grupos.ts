@@ -38,6 +38,14 @@ export interface GrupoAuto {
   ativo: boolean;
   ultimo_envio: string;
   criado_em: string;
+  /** Agente de IA que interage sozinho no grupo (mensagens de engajamento, fora da esteira de ofertas). */
+  agente_ativo: boolean;
+  /** De quantas em quantas horas o agente pode mandar uma mensagem (minimo 1h). */
+  agente_intervalo_horas: number;
+  /** Janela do dia em que o agente pode mandar, no fuso America/Sao_Paulo (ex.: 9 as 21h). */
+  agente_janela_ini: number;
+  agente_janela_fim: number;
+  agente_ultimo_envio: string;
 }
 
 interface LinhaGrupo {
@@ -55,6 +63,11 @@ interface LinhaGrupo {
   ativo: number;
   ultimo_envio: string;
   criado_em: string;
+  agente_ativo: number;
+  agente_intervalo_horas: number;
+  agente_janela_ini: number;
+  agente_janela_fim: number;
+  agente_ultimo_envio: string;
 }
 
 /** Status de uma oferta na esteira de UM grupo. */
@@ -95,6 +108,11 @@ export function getDbGrupos() {
     "ALTER TABLE grupos_auto ADD COLUMN intervalo_envio_min INTEGER NOT NULL DEFAULT 5",
     "ALTER TABLE grupos_auto ADD COLUMN ultimo_envio TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE grupos_auto ADD COLUMN membros_atual INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE grupos_auto ADD COLUMN agente_ativo INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE grupos_auto ADD COLUMN agente_intervalo_horas INTEGER NOT NULL DEFAULT 3",
+    "ALTER TABLE grupos_auto ADD COLUMN agente_janela_ini INTEGER NOT NULL DEFAULT 9",
+    "ALTER TABLE grupos_auto ADD COLUMN agente_janela_fim INTEGER NOT NULL DEFAULT 21",
+    "ALTER TABLE grupos_auto ADD COLUMN agente_ultimo_envio TEXT NOT NULL DEFAULT ''",
   ]) {
     try {
       db.exec(sql);
@@ -299,6 +317,11 @@ function paraGrupo(l: LinhaGrupo): GrupoAuto {
     ativo: Boolean(l.ativo),
     ultimo_envio: l.ultimo_envio || "",
     criado_em: l.criado_em,
+    agente_ativo: Boolean(l.agente_ativo),
+    agente_intervalo_horas: Math.max(1, Number(l.agente_intervalo_horas) || 3),
+    agente_janela_ini: Math.min(23, Math.max(0, Number(l.agente_janela_ini) || 0)),
+    agente_janela_fim: Math.min(23, Math.max(0, Number(l.agente_janela_fim) || 23)),
+    agente_ultimo_envio: l.agente_ultimo_envio || "",
   };
 }
 
@@ -306,6 +329,11 @@ function paraGrupo(l: LinhaGrupo): GrupoAuto {
 export function listarGrupos(canal?: Canal): GrupoAuto[] {
   const todos = (getDbGrupos().prepare("SELECT * FROM grupos_auto ORDER BY criado_em ASC").all() as unknown as LinhaGrupo[]).map(paraGrupo);
   return canal ? todos.filter((g) => canalDoDestino(g.jid) === canal) : todos;
+}
+
+/** Marca que o agente de engajamento acabou de tentar mandar uma mensagem nesse grupo agora. */
+export function atualizarAgenteUltimoEnvio(jid: string) {
+  getDbGrupos().prepare("UPDATE grupos_auto SET agente_ultimo_envio = ? WHERE jid = ?").run(new Date().toISOString(), jid);
 }
 
 function grupoPorJid(jid: string): GrupoAuto | null {
@@ -340,6 +368,10 @@ export function atualizarGrupo(
       | "preco_min"
       | "preco_max"
       | "ativo"
+      | "agente_ativo"
+      | "agente_intervalo_horas"
+      | "agente_janela_ini"
+      | "agente_janela_fim"
     >
   >
 ): GrupoAuto | null {
@@ -366,10 +398,15 @@ export function atualizarGrupo(
     preco_min: num(parcial.preco_min ?? atual.preco_min, atual.preco_min),
     preco_max: num(parcial.preco_max ?? atual.preco_max, atual.preco_max),
     ativo: parcial.ativo !== undefined ? parcial.ativo : atual.ativo,
+    agente_ativo: parcial.agente_ativo !== undefined ? parcial.agente_ativo : atual.agente_ativo,
+    agente_intervalo_horas: Math.max(1, Math.round(num(parcial.agente_intervalo_horas ?? atual.agente_intervalo_horas, atual.agente_intervalo_horas))),
+    agente_janela_ini: Math.min(23, Math.max(0, Math.round(num(parcial.agente_janela_ini ?? atual.agente_janela_ini, atual.agente_janela_ini)))),
+    agente_janela_fim: Math.min(23, Math.max(0, Math.round(num(parcial.agente_janela_fim ?? atual.agente_janela_fim, atual.agente_janela_fim)))),
   };
   db.prepare(
     `UPDATE grupos_auto SET nome = ?, instancia = ?, nichos = ?, modo = ?, desconto_min = ?, por_ciclo = ?,
-       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ? WHERE jid = ?`
+       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ?,
+       agente_ativo = ?, agente_intervalo_horas = ?, agente_janela_ini = ?, agente_janela_fim = ? WHERE jid = ?`
   ).run(
     novo.nome,
     novo.instancia,
@@ -382,6 +419,10 @@ export function atualizarGrupo(
     novo.preco_min,
     novo.preco_max,
     Number(novo.ativo),
+    Number(novo.agente_ativo),
+    novo.agente_intervalo_horas,
+    novo.agente_janela_ini,
+    novo.agente_janela_fim,
     jid
   );
   if (parcial.nichos !== undefined) ligarFontesDosNichos(novo.nichos);

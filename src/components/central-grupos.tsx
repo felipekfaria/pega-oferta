@@ -33,6 +33,10 @@ export interface GrupoCadastrado {
   na_fila: number;
   /** Foto do grupo no WhatsApp. */
   foto?: string;
+  agente_ativo: boolean;
+  agente_intervalo_horas: number;
+  agente_janela_ini: number;
+  agente_janela_fim: number;
 }
 
 export interface GrupoWhatsapp {
@@ -134,8 +138,27 @@ export function ConversaDoGrupo(props: {
   );
   const [vendoHistorico, setVendoHistorico] = useState(false);
   const [historico, setHistorico] = useState<Array<{ dia: string; entradas: number; saidas: number }> | null>(null);
+  const [textoLivre, setTextoLivre] = useState("");
+  const [enviandoLivre, setEnviandoLivre] = useState(false);
   const fimRef = useRef<HTMLDivElement>(null);
   const primeiraCarga = useRef(true);
+
+  const enviarMensagemLivre = useCallback(async () => {
+    const texto = textoLivre.trim();
+    if (!texto || enviandoLivre) return;
+    setEnviandoLivre(true);
+    try {
+      const r = (await api("POST", { acao: "mensagem_livre", jid: g.jid, texto })) as { ok?: boolean; detalhe?: string };
+      if (r.ok) {
+        setTextoLivre("");
+        aoAvisar(r.detalhe && r.detalhe !== "Enviado." ? r.detalhe : "Mensagem enviada.", "ok");
+      } else {
+        aoAvisar(r.detalhe || "Não foi possível enviar.", "alerta");
+      }
+    } finally {
+      setEnviandoLivre(false);
+    }
+  }, [textoLivre, enviandoLivre, g.jid, aoAvisar]);
 
   const carregar = useCallback(async () => {
     const res = await fetch(`/api/grupos?esteira=${encodeURIComponent(g.jid)}`);
@@ -463,6 +486,31 @@ export function ConversaDoGrupo(props: {
         )}
       </div>
 
+      <div className="flex items-center gap-2 border-t border-linha bg-superficie px-3 py-2 sm:px-4">
+        <input
+          type="text"
+          value={textoLivre}
+          onChange={(e) => setTextoLivre(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              enviarMensagemLivre();
+            }
+          }}
+          placeholder="Escreva uma mensagem para o grupo..."
+          disabled={enviandoLivre}
+          className="h-10 flex-1 rounded-full border border-linha-forte bg-fundo px-4 text-[15px] text-tinta outline-none focus:border-tinta-2 disabled:opacity-50"
+        />
+        <button
+          type="button"
+          disabled={enviandoLivre || !textoLivre.trim()}
+          onClick={enviarMensagemLivre}
+          className="h-10 rounded-full bg-[var(--wa-verde)] px-5 text-[15px] font-bold text-[var(--wa-verde-texto)] hover:brightness-95 disabled:opacity-50"
+        >
+          {enviandoLivre ? "Enviando..." : "Enviar"}
+        </button>
+      </div>
+
       {/* Rodape, como a barra de digitar do WhatsApp */}
       <footer className="flex flex-wrap items-center justify-center gap-3 border-t border-linha px-3 py-3 empty:hidden">
         {marcadas.length > 0 ? (
@@ -558,6 +606,10 @@ function Configurar(props: {
           por_ciclo: Math.max(1, f.por_ciclo),
           intervalo_envio_min: Math.max(1, f.intervalo_envio_min),
           instancia: f.instancia,
+          agente_ativo: f.agente_ativo,
+          agente_intervalo_horas: Math.max(1, f.agente_intervalo_horas),
+          agente_janela_ini: f.agente_janela_ini,
+          agente_janela_fim: f.agente_janela_fim,
         });
         setSalvando(false);
       }}
@@ -571,6 +623,58 @@ function Configurar(props: {
       />
       <h3>Lojas</h3>
       <Opcoes rotulo="Lojas" opcoes={LOJAS} ligada={(id) => lojasMarcadas.includes(id)} trocar={trocarLoja} />
+      <h3>Agente de engajamento</h3>
+      <p className="text-[13px] text-tinta-3">Manda mensagens simpáticas sozinho ao longo do dia (sem citar ofertas), além do envio automático.</p>
+      <Opcoes
+        rotulo="Agente de engajamento"
+        opcoes={[{ id: "off", nome: "Desligado" }, { id: "on", nome: "Ligado" }]}
+        ligada={(id) => (id === "on") === f.agente_ativo}
+        trocar={(id) => setF({ ...f, agente_ativo: id === "on" })}
+      />
+      {f.agente_ativo && (
+        <div className="linhas">
+          <ul>
+            <li>
+              <span>No máximo 1 mensagem a cada (horas)</span>
+              <input
+                type="number"
+                min={1}
+                inputMode="numeric"
+                aria-label="Intervalo do agente em horas"
+                value={f.agente_intervalo_horas || ""}
+                onChange={(e) => setF({ ...f, agente_intervalo_horas: Math.max(1, Number(e.target.value) || 1) })}
+                className="num campo"
+              />
+            </li>
+            <li>
+              <span>Só a partir das (hora)</span>
+              <input
+                type="number"
+                min={0}
+                max={23}
+                inputMode="numeric"
+                aria-label="Início da janela do agente"
+                value={f.agente_janela_ini}
+                onChange={(e) => setF({ ...f, agente_janela_ini: Math.min(23, Math.max(0, Number(e.target.value) || 0)) })}
+                className="num campo"
+              />
+            </li>
+            <li>
+              <span>Até as (hora)</span>
+              <input
+                type="number"
+                min={0}
+                max={23}
+                inputMode="numeric"
+                aria-label="Fim da janela do agente"
+                value={f.agente_janela_fim}
+                onChange={(e) => setF({ ...f, agente_janela_fim: Math.min(23, Math.max(0, Number(e.target.value) || 0)) })}
+                className="num campo"
+              />
+            </li>
+          </ul>
+        </div>
+      )}
       <div className="linhas mt-7">
         <ul>
           {numero("desconto_min", "Desconto mínimo, em %", "0")}

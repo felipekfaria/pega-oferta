@@ -18,6 +18,7 @@ import {
   resumoDosGrupos,
   type ModoGrupo,
 } from "@/lib/grupos";
+import { mandarNoWhatsapp, emModoTeste, MSG_MODO_TESTE } from "@/lib/disparador";
 
 export const dynamic = "force-dynamic";
 
@@ -55,9 +56,20 @@ export async function POST(req: Request) {
     instancia?: string;
     oferta_id?: string;
     quantidade?: number;
-  }>(req, "acao", "jid", "nome", "instancia", "oferta_id");
+    texto?: string;
+  }>(req, "acao", "jid", "nome", "instancia", "oferta_id", "texto");
   const jid = String(body.jid || "").trim();
   if (!jid) return NextResponse.json({ ok: false, erro: "Grupo sem identificador." }, { status: 400 });
+
+  if (body.acao === "mensagem_livre") {
+    const texto = String(body.texto || "").trim();
+    if (!texto) return NextResponse.json({ ok: false, erro: "Mensagem vazia." }, { status: 400 });
+    const grupo = listarGrupos().find((g) => g.jid === jid);
+    const r = emModoTeste()
+      ? { ok: true, detalhe: MSG_MODO_TESTE }
+      : await mandarNoWhatsapp(jid, texto, "", grupo?.instancia || "");
+    return NextResponse.json(r);
+  }
 
   if (body.acao === "enviar") {
     const r = await enviarDoGrupo(jid, {
@@ -93,6 +105,10 @@ export async function PATCH(req: Request) {
     preco_min: n("preco_min"),
     preco_max: n("preco_max"),
     ativo: typeof body.ativo === "boolean" ? body.ativo : undefined,
+    agente_ativo: typeof body.agente_ativo === "boolean" ? body.agente_ativo : undefined,
+    agente_intervalo_horas: n("agente_intervalo_horas"),
+    agente_janela_ini: n("agente_janela_ini"),
+    agente_janela_fim: n("agente_janela_fim"),
   });
   if (!grupo) return NextResponse.json({ ok: false, erro: "Grupo nao encontrado." }, { status: 404 });
   return NextResponse.json({ ok: true, grupo });

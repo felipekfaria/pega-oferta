@@ -54,7 +54,7 @@ export function emModoTeste(): boolean {
 const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
 
 /** Hora, minuto e segundo de agora no fuso das travas. */
-function relogioNoFuso(): { h: number; m: number; s: number } {
+export function relogioNoFuso(): { h: number; m: number; s: number } {
   try {
     const partes = new Intl.DateTimeFormat("en-GB", {
       timeZone: FUSO,
@@ -253,7 +253,7 @@ interface Saida {
   nada?: boolean;
 }
 
-async function mandarNoWhatsapp(destino: string, texto: string, foto: string, instancia: string): Promise<Saida> {
+export async function mandarNoWhatsapp(destino: string, texto: string, foto: string, instancia: string): Promise<Saida> {
   try {
     const res = await fetch(`${WA_URL}/enviar`, {
       method: "POST",

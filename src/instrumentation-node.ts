@@ -10,6 +10,7 @@ import { rodadaDosPedidos } from "./lib/pedidos";
 import { copiaDoDia } from "./lib/copia";
 import { ligarRelogio } from "./lib/relogios";
 import { religarLinksSemLoja } from "./lib/religar-links";
+import { rodadaDoEngajamento } from "./lib/engajamento-grupo";
 
 // Prepara grupos/nichos e liga as fontes por nicho na primeira vez
 try {
@@ -57,3 +58,9 @@ ligarRelogio("links", MIN, 10 * MIN, religarLinksSemLoja);
 
 // Copia do banco, uma por dia
 ligarRelogio("copia", 5 * MIN, 30 * MIN, copiaDoDia);
+
+// Agente de engajamento dos grupos: so manda fora da esteira, checa quem esta na janela e no intervalo
+ligarRelogio("engajamento", 10 * MIN, 10 * MIN, async () => {
+  const r = await rodadaDoEngajamento();
+  if (r.enviadas) console.log(`[engajamento] ${r.enviadas} mensagem(ns) de engajamento enviada(s)`);
+});
