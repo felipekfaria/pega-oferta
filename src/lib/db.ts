@@ -384,11 +384,18 @@ export function expirarOfertasAntigas(): number {
   if (horas <= 0) return 0;
   const db = getDb();
   const limiteIso = new Date(Date.now() - horas * 3600 * 1000).toISOString();
+  // Catalogo oficial da Shopee (productOfferV2) e pequeno e muda pouco, bem diferente das outras
+  // fontes (scraping/RSS, com fluxo grande e preco mais sensivel ao tempo). Expirar a Shopee no
+  // mesmo prazo curto zera o estoque dela sozinho, sem jeito de repor no mesmo ritmo das outras
+  // lojas. Da mais tempo (4x o prazo normal, minimo 96h) so pra ela.
+  const limiteShopeeIso = new Date(Date.now() - Math.max(horas * 4, 96) * 3600 * 1000).toISOString();
   const r = db
     .prepare(
-      "UPDATE ofertas SET status = 'descartada' WHERE status IN ('nova', 'aprovada') AND criado_em < ?"
+      `UPDATE ofertas SET status = 'descartada'
+       WHERE status IN ('nova', 'aprovada')
+         AND criado_em < CASE WHEN loja = 'shopee' THEN ? ELSE ? END`
     )
-    .run(limiteIso);
+    .run(limiteShopeeIso, limiteIso);
   // Remove definitivamente descartadas com mais de 7 dias para manter o banco leve
   const seteDias = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
   // Aos poucos: cada oferta leva junto a linha dela em cada destino

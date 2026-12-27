@@ -96,6 +96,10 @@ export default function FontesPage() {
   const [awinConectada, setAwinConectada] = useState(false);
   const [salvandoAwin, setSalvandoAwin] = useState(false);
 
+  // Catalogo oficial da Shopee (productOfferV2): AppID/Secret ja ficam em Marcas, aqui so ativa a fonte
+  const [shopeeFonteAtiva, setShopeeFonteAtiva] = useState(false);
+  const [ativandoShopee, setAtivandoShopee] = useState(false);
+
   // Novo feed RSS
   const [rssNome, setRssNome] = useState("");
   const [rssUrl, setRssUrl] = useState("");
@@ -123,6 +127,7 @@ export default function FontesPage() {
     setFontes(df.fontes || []);
     setParadas(df.paradas);
     setBuscaMin(df.busca_min);
+    setShopeeFonteAtiva((df.fontes || []).some((f) => /open-api\.affiliate\.shopee\.com\.br/i.test(f.url) && f.ativa));
 
     if (resWa && resWa.ok) {
       const dw = (await resWa.json()) as {
@@ -148,6 +153,27 @@ export default function FontesPage() {
   useEffect(() => {
     carregar();
   }, [carregar]);
+
+  async function ativarFonteShopee() {
+    setAtivandoShopee(true);
+    try {
+      await fetch("/api/fontes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nome: "Shopee · Catálogo Oficial de Ofertas",
+          tipo: "rss",
+          url: "https://open-api.affiliate.shopee.com.br/graphql",
+          loja_padrao: "shopee",
+          intervalo_min: 20,
+        }),
+      });
+      setShopeeFonteAtiva(true);
+      await carregar();
+    } finally {
+      setAtivandoShopee(false);
+    }
+  }
 
   async function definirTerceiros(liberar: boolean) {
     setSalvandoTerceiros(true);
@@ -508,7 +534,14 @@ export default function FontesPage() {
                           {awinConectada ? "Trocar chave" : "Ligar"}
                         </button>
                       )}
-                      {api.id !== "awin" && <Link href={`/marcas${api.id === "lomadee" ? "" : `#${api.id}`}`}>Sua tag</Link>}
+                      {api.id === "shopee" && !shopeeFonteAtiva && (
+                        <button type="button" onClick={ativarFonteShopee} disabled={ativandoShopee}>
+                          {ativandoShopee ? "Ligando..." : "Ligar catálogo"}
+                        </button>
+                      )}
+                      {api.id === "shopee" && shopeeFonteAtiva && <span className="dica">Importando automático</span>}
+                      {api.id !== "awin" && api.id !== "shopee" && <Link href={`/marcas${api.id === "lomadee" ? "" : `#${api.id}`}`}>Sua tag</Link>}
+                      {api.id === "shopee" && <Link href="/marcas#shopee">Sua tag</Link>}
                       <a href={api.docUrl} target="_blank" rel="noreferrer">
                         Manual
                       </a>
