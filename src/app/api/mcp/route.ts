@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ErroAgente, FERRAMENTAS } from "@/lib/agente";
+import { ErroAgente, FERRAMENTAS, ImagemAgente } from "@/lib/agente";
 import { alcanca, autenticarApiV1 } from "@/lib/api-tokens";
 import pacote from "../../../../package.json";
 
@@ -50,7 +50,11 @@ async function atender(p: Pedido, chave: { nivel: Parameters<typeof alcanca>[0];
     const falou = (texto: string, isError = false) => certo(id, { content: [{ type: "text", text: texto }], isError });
     if (falta) return falou(`Falta "${falta}".`, true);
     try {
-      return falou(JSON.stringify(await f.fazer(a, chave.origem)));
+      const r = await f.fazer(a, chave.origem);
+      if (r instanceof ImagemAgente) {
+        return certo(id, { content: [{ type: "text", text: JSON.stringify(r.dados) }, { type: "image", data: r.jpeg.toString("base64"), mimeType: "image/jpeg" }], isError: false });
+      }
+      return falou(JSON.stringify(r));
     } catch (e) {
       if (!(e instanceof ErroAgente)) console.error("[mcp]", e);
       return falou(e instanceof ErroAgente ? e.message : "O painel não conseguiu fazer isso agora.", true);

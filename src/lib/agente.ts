@@ -5,6 +5,7 @@ import { CANAIS, canalDoDestino, canalValido, PREFIXO_BUFFER, type Canal } from 
 import { criarOferta } from "./criar-oferta";
 import { abrirNotas, fichaDa } from "./curadoria";
 import type { Oferta } from "./db";
+import { getDbV3 } from "./db-v3";
 import { anotar, desfazer, getDbDiario, lerDiario, retratoDaEsteira } from "./diario";
 import { emModoTeste } from "./disparador";
 import { destinosDaOferta, destinosDoFunil } from "./funil";
@@ -29,6 +30,13 @@ interface Ferramenta {
 }
 /** Pedido que nao da para atender. O agente recebe o motivo e pode tentar outra coisa. */
 export class ErroAgente extends Error {}
+/** Resposta com imagem: vai como imagem de verdade, e nao como um texto enorme em base64. */
+export class ImagemAgente {
+  constructor(
+    readonly dados: Record<string, unknown>,
+    readonly jpeg: Buffer
+  ) {}
+}
 
 const texto = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const numero = (v: unknown, padrao: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(Number(v)) || padrao));
@@ -125,6 +133,12 @@ export const FERRAMENTAS: Ferramenta[] = [
       return { vendas: vendas.length, comissao: Math.round(vendas.reduce((s, v) => s + v.comissao, 0) * 100) / 100, produtos: [...por.values()].sort((x, y) => y.comissao - x.comissao).slice(0, 20) };
     },
   },
+  {
+    nome: "listar_cupons",
+    nivel: "ler",
+    descricao: "Os últimos 50 cupons de desconto que o painel conhece.",
+    fazer: () => getDbV3().prepare("SELECT * FROM cupons ORDER BY criado_em DESC LIMIT 50").all(),
+  },
   { nome: "diario", nivel: "ler", descricao: "O que a IA e os agentes fizeram por último, com o motivo.", fazer: () => lerDiario(40) },
   {
     nome: "colar_oferta",
@@ -191,19 +205,19 @@ export const FERRAMENTAS: Ferramenta[] = [
   {
     nome: "gerar_arte_oferta",
     nivel: "ler",
-    descricao: "Gera a arte de uma oferta (JPEG em base64), sem publicar nada. vertical: story 1080x1920. quadrado: 1080x1080.",
+    descricao: "Gera a arte de uma oferta (imagem JPEG), sem publicar nada. vertical: story 1080x1920. quadrado: 1080x1080.",
     campos: { id: ID, formato: { type: "string", description: "vertical (padrão) ou quadrado.", enum: ["vertical", "quadrado"] } },
     obrigatorios: ["id"],
     fazer: async (a) => {
       const o = pegar(a.id);
       const jpeg = await gerarArteStory(o, lerModeloArte(), a.formato === "quadrado" ? "quadrado" : "vertical");
-      return { id: o.id, titulo: o.titulo, imagem_jpeg_base64: jpeg.toString("base64") };
+      return new ImagemAgente({ id: o.id, titulo: o.titulo }, jpeg);
     },
   },
   {
     nome: "listar_canais_buffer",
     nivel: "ler",
-    descricao: "Canais de Outras Redes (Buffer) já ligados na Esteira, com o canal_id que por_na_fila/enviar_agora usam no campo canal.",
+    descricao: "Perfis de Outras Redes (Buffer) já ligados na Esteira. Só para consulta: em por_na_fila e enviar_agora, use canal = redes, que vale para todos eles.",
     fazer: () =>
       listarGrupos("redes").map((g) => ({
         canal_id: g.jid.slice(PREFIXO_BUFFER.length),
