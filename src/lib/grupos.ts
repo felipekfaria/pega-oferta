@@ -87,12 +87,14 @@ export function getDbGrupos() {
   `);
   for (const sql of [
     "ALTER TABLE ofertas ADD COLUMN nichos TEXT",
+    "ALTER TABLE ofertas ADD COLUMN legenda_ia TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE fontes ADD COLUMN nicho TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE grupos_auto ADD COLUMN lojas TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE grupos_auto ADD COLUMN preco_min REAL NOT NULL DEFAULT 0",
     "ALTER TABLE grupos_auto ADD COLUMN preco_max REAL NOT NULL DEFAULT 0",
     "ALTER TABLE grupos_auto ADD COLUMN intervalo_envio_min INTEGER NOT NULL DEFAULT 5",
     "ALTER TABLE grupos_auto ADD COLUMN ultimo_envio TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE grupos_auto ADD COLUMN membros_atual INTEGER NOT NULL DEFAULT 0",
   ]) {
     try {
       db.exec(sql);
@@ -100,6 +102,16 @@ export function getDbGrupos() {
       /* coluna ja existe */
     }
   }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS grupo_eventos (
+      id TEXT PRIMARY KEY,
+      jid TEXT NOT NULL,
+      tipo TEXT NOT NULL,
+      quantidade INTEGER NOT NULL DEFAULT 1,
+      criado_em TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_grupo_eventos_jid ON grupo_eventos (jid, criado_em);
+  `);
   try {
     db.exec("ALTER TABLE grupos_auto ADD COLUMN por_ciclo INTEGER NOT NULL DEFAULT 1");
     // Grupos que ja existiam no "Total" continuam como estavam: 3 por ciclo, sem desconto minimo
@@ -388,6 +400,77 @@ export function removerGrupo(jid: string) {
   const db = getDbGrupos();
   db.prepare("DELETE FROM grupos_auto WHERE jid = ?").run(jid);
   db.prepare("DELETE FROM grupo_esteira WHERE jid = ?").run(jid);
+}
+
+/** Entrou/saiu do grupo (so a partir de quando o WhatsApp avisou, sem historico anterior). */
+export function registrarEventoGrupo(
+  jid: string,
+  tipo: "entrou" | "saiu",
+  quantidade: number,
+  membrosAtual?: number
+) {
+  const db = getDbGrupos();
+  db.prepare(
+    "INSERT INTO grupo_eventos (id, jid, tipo, quantidade, criado_em) VALUES (?, ?, ?, ?, ?)"
+  ).run(gerarId("gev"), jid, tipo, quantidade, new Date().toISOString());
+  if (membrosAtual != null) {
+    db.prepare("UPDATE grupos_auto SET membros_atual = ? WHERE jid = ?").run(membrosAtual, jid);
+  }
+}
+
+export interface AtividadeGrupo {
+  entradas_hoje: number;
+  saidas_hoje: number;
+  membros_atual: number;
+}
+
+export function atividadeDoGrupo(jid: string): AtividadeGrupo {
+  const db = getDbGrupos();
+  const somar = (tipo: "entrou" | "saiu") =>
+    (
+      db
+        .prepare(
+          "SELECT COALESCE(SUM(quantidade), 0) AS n FROM grupo_eventos WHERE jid = ? AND tipo = ? AND criado_em >= ?"
+        )
+        .get(jid, tipo, inicioDoDiaISO()) as { n: number }
+    ).n;
+  const membros = db.prepare("SELECT membros_atual FROM grupos_auto WHERE jid = ?").get(jid) as
+    | { membros_atual: number }
+    | undefined;
+  return {
+    entradas_hoje: somar("entrou"),
+    saidas_hoje: somar("saiu"),
+    membros_atual: membros?.membros_atual || 0,
+  };
+}
+
+export interface DiaAtividadeGrupo {
+  dia: string; // "AAAA-MM-DD"
+  entradas: number;
+  saidas: number;
+}
+
+/** Historico dia a dia de entradas/saidas do grupo, desde o primeiro evento registrado (sem retroativo). */
+export function historicoAtividadeDoGrupo(jid: string): DiaAtividadeGrupo[] {
+  const db = getDbGrupos();
+  const linhas = db
+    .prepare(
+      `SELECT substr(criado_em, 1, 10) AS dia, tipo, COALESCE(SUM(quantidade), 0) AS n
+       FROM grupo_eventos
+       WHERE jid = ?
+       GROUP BY dia, tipo
+       ORDER BY dia DESC`
+    )
+    .all(jid) as Array<{ dia: string; tipo: "entrou" | "saiu"; n: number }>;
+
+  const porDia = new Map<string, DiaAtividadeGrupo>();
+  for (const l of linhas) {
+    const atual = porDia.get(l.dia) || { dia: l.dia, entradas: 0, saidas: 0 };
+    if (l.tipo === "entrou") atual.entradas = l.n;
+    else atual.saidas = l.n;
+    porDia.set(l.dia, atual);
+  }
+  return Array.from(porDia.values());
 }
 
 /** Escolheu o nicho, as fontes dele ja passam a garimpar. */

@@ -8,6 +8,7 @@ import {
   type Oferta,
 } from "./db";
 import { formatarMensagemOferta } from "./parser";
+import { obterLegendaIa } from "./legenda-ia";
 import { linkDoDestino } from "./rastreio";
 import { EnderecoBloqueado, SemInternet, fetchConexao } from "./rede-segura";
 import { linkComTagDoUsuario, linkDeLojaOficial } from "./afiliado";
@@ -282,7 +283,8 @@ export async function dispararOfertaEmGrupos(
   const marca = db.prepare("SELECT * FROM marcas WHERE id = ?").get(oferta.marca_id) as Marca | undefined;
   const custom = opcoes.mensagemCustom?.trim();
   const modelo = marca?.template_mensagem || TEMPLATE_PADRAO;
-  const mensagem = custom || formatarMensagemOferta(oferta, modelo);
+  const legendaIa = custom ? "" : await obterLegendaIa(oferta).catch(() => "");
+  const mensagem = custom || formatarMensagemOferta(oferta, modelo, undefined, legendaIa || undefined);
   const destinos = Array.from(new Set(destinosBrutos.map((d) => String(d).trim()).filter(Boolean)));
   const base = { mensagem, imagem_url: oferta.imagem_url || "", total: destinos.length };
   const bloqueioLink = motivoBloqueioLink(oferta, marca);
@@ -312,7 +314,7 @@ export async function dispararOfertaEmGrupos(
     const info = db.prepare("SELECT nome, instancia FROM grupos_auto WHERE jid = ?").get(destino) as { nome: string; instancia: string } | undefined;
     const url = await linkDoDestino(oferta, destino, info?.nome || "", canal === "redes" ? info?.instancia || "" : canal);
     const daqui = url === oferta.url_afiliado ? oferta : { ...oferta, url_afiliado: url };
-    const texto = custom ? custom.split(oferta.url_afiliado).join(url) : formatarMensagemOferta(daqui, (canal === "telegram" && lerRegrasTelegram().texto) || modelo);
+    const texto = custom ? custom.split(oferta.url_afiliado).join(url) : formatarMensagemOferta(daqui, (canal === "telegram" && lerRegrasTelegram().texto) || modelo, undefined, legendaIa || undefined);
 
     let r: Saida;
     if (modoTeste) r = { ok: true, detalhe: MSG_MODO_TESTE };

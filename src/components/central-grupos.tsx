@@ -96,6 +96,14 @@ function moeda(v: number) {
   return v > 0 ? v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "";
 }
 
+function formatarDiaBr(diaIso: string) {
+  const [ano, mes, dia] = diaIso.split("-");
+  if (!ano || !mes || !dia) return diaIso;
+  const hojeIso = new Date().toISOString().slice(0, 10);
+  if (diaIso === hojeIso) return "Hoje";
+  return `${dia}/${mes}/${ano.slice(2)}`;
+}
+
 async function api(metodo: "POST" | "PATCH" | "DELETE", corpo?: Record<string, unknown>, query = "") {
   const res = await fetch(`/api/grupos${query}`, {
     method: metodo,
@@ -121,6 +129,11 @@ export function ConversaDoGrupo(props: {
   const [marcadas, setMarcadas] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [parte, setParte] = useState<"ofertas" | "aceita" | "fora">("ofertas");
+  const [atividade, setAtividade] = useState<{ entradas_hoje: number; saidas_hoje: number; membros_atual: number } | null>(
+    null
+  );
+  const [vendoHistorico, setVendoHistorico] = useState(false);
+  const [historico, setHistorico] = useState<Array<{ dia: string; entradas: number; saidas: number }> | null>(null);
   const fimRef = useRef<HTMLDivElement>(null);
   const primeiraCarga = useRef(true);
 
@@ -129,11 +142,31 @@ export function ConversaDoGrupo(props: {
     if (res.ok) setEsteira((await res.json()) as Esteira);
   }, [g.jid]);
 
+  const carregarAtividade = useCallback(async () => {
+    const res = await fetch(`/api/grupos?atividade=${encodeURIComponent(g.jid)}`);
+    if (res.ok) setAtividade(await res.json());
+  }, [g.jid]);
+
+  const carregarHistorico = useCallback(async () => {
+    const res = await fetch(`/api/grupos?historico_atividade=${encodeURIComponent(g.jid)}`);
+    if (res.ok) setHistorico(((await res.json()) as { dias: typeof historico }).dias ?? []);
+  }, [g.jid]);
+
+  useEffect(() => {
+    setVendoHistorico(false);
+    setHistorico(null);
+  }, [g.jid]);
+
   useEffect(() => {
     carregar();
-    const id = window.setInterval(() => document.visibilityState === "visible" && carregar().catch(() => {}), 8_000);
+    carregarAtividade();
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      carregar().catch(() => {});
+      carregarAtividade().catch(() => {});
+    }, 8_000);
     return () => window.clearInterval(id);
-  }, [carregar]);
+  }, [carregar, carregarAtividade]);
 
   // Como no WhatsApp: abre no fim da conversa
   useEffect(() => {
@@ -220,6 +253,62 @@ export function ConversaDoGrupo(props: {
           <Chave ligada={g.modo === "auto"} rotulo="Envio automático" onClick={trocarAutomatico} />
         </label>
       </div>
+
+      {atividade && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-linha bg-superficie/60 px-3 py-2 text-xs sm:px-4">
+          <span className="rounded-full border border-linha-forte px-2.5 py-1 font-semibold text-tinta-2">
+            Entradas hoje <span className="text-ok">+{atividade.entradas_hoje}</span>
+          </span>
+          <span className="rounded-full border border-linha-forte px-2.5 py-1 font-semibold text-tinta-2">
+            Saídas hoje <span className="text-erro">-{atividade.saidas_hoje}</span>
+          </span>
+          {atividade.membros_atual > 0 && (
+            <span className="rounded-full border border-linha-forte px-2.5 py-1 font-semibold text-tinta-2">
+              Participantes <span className="text-tinta">{atividade.membros_atual}</span>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const abrir = !vendoHistorico;
+              setVendoHistorico(abrir);
+              if (abrir && historico === null) carregarHistorico();
+            }}
+            className="ml-auto rounded-full border border-linha-forte px-2.5 py-1 font-semibold text-tinta-2 hover:bg-rebaixo"
+          >
+            {vendoHistorico ? "Fechar histórico" : "Ver histórico"}
+          </button>
+        </div>
+      )}
+
+      {vendoHistorico && (
+        <div className="max-h-48 overflow-y-auto border-b border-linha bg-superficie/60 px-3 py-2 text-xs sm:px-4">
+          {historico === null ? (
+            <p className="py-2 text-center text-tinta-3">Carregando...</p>
+          ) : historico.length === 0 ? (
+            <p className="py-2 text-center text-tinta-3">Sem eventos registrados ainda.</p>
+          ) : (
+            <table className="w-full text-left">
+              <thead>
+                <tr className="text-tinta-3">
+                  <th className="pb-1 font-medium">Dia</th>
+                  <th className="pb-1 font-medium">Entradas</th>
+                  <th className="pb-1 font-medium">Saídas</th>
+                </tr>
+              </thead>
+              <tbody>
+                {historico.map((d) => (
+                  <tr key={d.dia} className="border-t border-linha/60">
+                    <td className="py-1 text-tinta-2">{formatarDiaBr(d.dia)}</td>
+                    <td className="py-1 text-ok">+{d.entradas}</td>
+                    <td className="py-1 text-erro">-{d.saidas}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
       {parte === "aceita" ? (
         <div className="balcao-corpo">

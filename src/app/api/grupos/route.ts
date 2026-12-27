@@ -7,9 +7,11 @@ import { anotarEscolha } from "@/lib/curadoria";
 import { NICHOS } from "@/lib/nichos";
 import {
   adicionarGrupo,
+  atividadeDoGrupo,
   atualizarGrupo,
   enviarDoGrupo,
   esteiraDoGrupo,
+  historicoAtividadeDoGrupo,
   listarGrupos,
   moverNaEsteira,
   removerGrupo,
@@ -23,6 +25,10 @@ export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const jid = params.get("esteira");
   if (jid) return responderSeMudou(req, () => esteiraDoGrupo(jid));
+  const jidAtividade = params.get("atividade");
+  if (jidAtividade) return NextResponse.json(atividadeDoGrupo(jidAtividade));
+  const jidHistorico = params.get("historico_atividade");
+  if (jidHistorico) return NextResponse.json({ dias: historicoAtividadeDoGrupo(jidHistorico) });
   const canal = canalValido(params.get("canal"));
   return responderSeMudou(req, () => listarComResumo(canal));
 }
