@@ -3,8 +3,8 @@
  * ("com essas regras, quantas ofertas passariam") para a tela de regras.
  */
 import { getDb } from "./db";
-import { atualizarGrupo, classificarOfertasPendentes, ehDestinoRede, listarGrupos, motivoDescarte, type GrupoAuto } from "./grupos";
-import { notaOferta } from "./nota-oferta";
+import { atualizarGrupo, classificarOfertasPendentes, listarGrupos, motivoDescarte, type GrupoAuto } from "./grupos";
+import { abrirNotas } from "./curadoria";
 import type { RegrasRedes } from "./regras-redes";
 
 /** Passa os filtros das regras para um canal (refaz a fila dele na hora). */
@@ -19,7 +19,7 @@ export function aplicarRegrasNoCanal(jid: string, regras: RegrasRedes) {
 }
 
 export function aplicarRegrasEmTodos(regras: RegrasRedes): number {
-  const canais = listarGrupos().filter((g) => ehDestinoRede(g.jid));
+  const canais = listarGrupos("redes");
   for (const g of canais) aplicarRegrasNoCanal(g.jid, regras);
   return canais.length;
 }
@@ -68,10 +68,11 @@ export function previaDasRegras(regras: RegrasRedes): PreviaRegras {
   const passaram: PreviaRegras["melhores"] = [];
   // Quantas ofertas em cada faixa de nota (0-9, 10-19 ... 90-100), para o grafico
   const faixas = Array.from({ length: 10 }, () => 0);
+  const notaDe = abrirNotas();
   for (const o of ofertas) {
-    const { nota } = notaOferta(o);
+    const { nota } = notaDe(o);
     faixas[Math.min(9, Math.floor(nota / 10))]++;
-    const motivo = motivoDescarte(canal, o, regras);
+    const motivo = motivoDescarte(canal, o, regras, notaDe);
     if (motivo) {
       // Agrupa "Nota 42 (minimo 60)" e parecidos num motivo so
       const chave = motivo.replace(/^Nota \d+ .*/, "Nota abaixo do mínimo").replace(/^Desconto \d+% .*/, "Desconto abaixo do mínimo")

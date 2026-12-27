@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { gerarId } from "@/lib/db";
 import { getDbV3, type Cupom } from "@/lib/db-v3";
 
@@ -12,7 +13,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const db = getDbV3();
-  const body = (await req.json()) as Partial<Cupom>;
+  const body = await lerCorpo<Partial<Cupom>>(req, "codigo", "loja", "descricao", "validade", "status", "id");
   if (!body.codigo?.trim() || !body.loja?.trim()) {
     return NextResponse.json({ erro: "Codigo e loja obrigatorios." }, { status: 400 });
   }
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   const db = getDbV3();
-  const body = (await req.json()) as Partial<Cupom> & { id?: string };
+  const body = await lerCorpo<Partial<Cupom> & { id?: string }>(req, "codigo", "loja", "descricao", "validade", "status", "id");
   if (!body.id) return NextResponse.json({ erro: "ID obrigatorio." }, { status: 400 });
 
   if (body.status) {

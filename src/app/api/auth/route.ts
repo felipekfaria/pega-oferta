@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import {
   atualizarPerfilUsuario,
   atualizarSenhaUsuario,
@@ -13,6 +14,8 @@ import {
   usuarioAtual,
 } from "@/lib/auth";
 import { getConfigOperacao } from "@/lib/db";
+import { gravarComeco, lerComeco } from "@/lib/comeco";
+import { NOVIDADE_ATUAL } from "@/lib/novidades";
 import { registrarAceiteTermos } from "@/lib/termos";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +32,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as {
+  const body = await lerCorpo<{
     acao?: "instalar" | "entrar" | "sair" | "trocar_senha" | "atualizar_perfil" | "resetar_conta";
     nome?: string;
     operacao?: string;
@@ -38,7 +41,7 @@ export async function POST(req: Request) {
     senha_atual?: string;
     nova_senha?: string;
     aceite_termos?: boolean;
-  };
+  }>(req, "acao", "nome", "operacao", "email", "senha", "senha_atual", "nova_senha");
 
   if (body.acao === "sair") {
     await limparSessaoCookie();
@@ -52,6 +55,7 @@ export async function POST(req: Request) {
         { status: 409 }
       );
     }
+    if (!lerComeco().seguiuEm) return NextResponse.json({ erro: "Falta seguir no X." }, { status: 400 });
     if (body.aceite_termos !== true) {
       return NextResponse.json(
         { erro: "Para criar a conta, leia e aceite os Termos de uso." },
@@ -72,6 +76,7 @@ export async function POST(req: Request) {
         senha: body.senha,
       });
       registrarAceiteTermos();
+      gravarComeco({ versao: NOVIDADE_ATUAL });
       await definirSessaoCookie(usuario.id);
       return NextResponse.json({ ok: true, usuario }, { status: 201 });
     } catch {

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { gerarId } from "@/lib/db";
 import { getDbV4, type MonitorPreco } from "@/lib/db-v4";
-import { detectarLoja } from "@/lib/afiliado";
+import { detectarLoja, extrairHashDedup } from "@/lib/afiliado";
+import { historicoDoProduto } from "@/lib/quebra";
 import { extrairMetadadosUrl } from "@/lib/scraper-og";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export async function GET() {
     .prepare("SELECT * FROM monitores_preco ORDER BY CASE status WHEN 'alvo_atingido' THEN 0 ELSE 1 END, criado_em DESC")
     .all() as unknown as MonitorPreco[];
   return NextResponse.json({
-    monitores: rows.map((r) => ({ ...r })),
+    monitores: rows.map((r) => ({ ...r, precos: historicoDoProduto(extrairHashDedup(r.url)).map((h) => ({ em: h.criado_em, preco: h.preco })) })),
   });
 }
 

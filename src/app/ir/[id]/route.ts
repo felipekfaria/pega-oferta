@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb, type Oferta } from "@/lib/db";
 
 export async function GET(
-  req: Request,
+  _req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
@@ -12,7 +12,7 @@ export async function GET(
     | undefined;
 
   if (!oferta || !oferta.url_afiliado) {
-    return NextResponse.redirect(new URL("/vitrine", req.url));
+    return new Response(null, { status: 307, headers: { Location: "/vitrine" } });
   }
 
   db.prepare("UPDATE ofertas SET cliques = cliques + 1 WHERE id = ?").run(id);

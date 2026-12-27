@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { getDb } from "@/lib/db";
 
 export async function PATCH(
@@ -7,7 +8,7 @@ export async function PATCH(
 ) {
   const { id } = await context.params;
   const db = getDb();
-  const body = (await req.json()) as { ativa?: boolean; url?: string; nome?: string };
+  const body = await lerCorpo<{ ativa?: boolean; url?: string; nome?: string }>(req, "url", "nome");
 
   if (typeof body.ativa === "boolean") {
     db.prepare("UPDATE fontes SET ativa = ? WHERE id = ?").run(body.ativa ? 1 : 0, id);

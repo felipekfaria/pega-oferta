@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlignCenter, AlignLeft, AlignRight, ChevronLeft, ChevronRight, Heart, ImagePlus, Send, Trash2 } from "lucide-react";
-import { botao, botaoForte, reais, type Acao, type Estado, type Layout, type Modelo } from "./comum";
+import { Heart, ImagePlus, Send } from "lucide-react";
+import { TrocarExemplo, type Acao, type Estado, type Layout, type Modelo } from "./comum";
 
 const CORES = ["#b45309", "#e11d48", "#db2777", "#7c3aed", "#2563eb", "#0891b2", "#059669", "#0f0f0f"];
 
@@ -107,208 +107,94 @@ export function AbaArte({
     leitor.readAsDataURL(arquivo);
   }
 
-  const rotulo = "text-[13px] font-semibold text-tinta";
+  /** Uma escolha entre poucas. */
+  const troca = <K extends "tema" | "logo_posicao">(campo: K, nome: string, opcoes: Array<[Modelo[K], string]>) => (
+    <div role="radiogroup" aria-label={nome} className="troca">
+      {opcoes.map(([id, rotulo]) => (
+        <button key={id} type="button" role="radio" aria-checked={modelo[campo] === id} onClick={() => mudar(campo, id)}>
+          {rotulo}
+        </button>
+      ))}
+    </div>
+  );
+  const texto = (campo: "arroba" | "chamada" | "subchamada", rotulo: string, max: number, vazio = "") => (
+    <label>
+      {rotulo}
+      <input value={modelo[campo]} onChange={(e) => mudar(campo, e.target.value)} placeholder={vazio} maxLength={max} className="campo" />
+    </label>
+  );
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-      {/* CONTROLES */}
-      <div className="caixa divide-y divide-linha">
-        <div className="p-5">
-          <h3 className={rotulo}>Modelo</h3>
-          <div role="radiogroup" aria-label="Modelo da arte" className="mt-3 grid grid-cols-3 gap-3">
-            {(
-              [
-                ["cartao", "Cartão", "Foto num cartão, preço e chamada embaixo"],
-                ["vitrine", "Vitrine", "Foto grande e faixa colorida com o preço"],
-                ["etiqueta", "Etiqueta", "Preço numa etiqueta de loja inclinada"],
-              ] as const
-            ).map(([id, nome, desc]) => (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={modelo.layout === id}
-                title={desc}
-                onClick={() => mudar("layout", id)}
-                className={`group flex flex-col items-center gap-2 rounded-[14px] p-2 text-left transition ${
-                  modelo.layout === id ? "bg-rebaixo ring-2 ring-tinta" : "hover:bg-rebaixo"
-                }`}
-              >
-                <span className="block aspect-[9/16] w-full max-w-[96px] overflow-hidden rounded-[10px] ring-1 ring-linha transition group-hover:-translate-y-0.5">
-                  <Miniatura layout={id} cor={modelo.cor} escuro={modelo.tema === "escuro"} />
-                </span>
-                <span className="text-xs font-semibold text-tinta">{nome}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-5 p-5 sm:grid-cols-[auto_1fr]">
-          <div>
-            <h3 className={rotulo}>Tema</h3>
-            <div role="radiogroup" aria-label="Tema da arte" className="mt-2 inline-flex gap-1 rounded-[12px] bg-rebaixo p-1">
-              {(["claro", "escuro"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  role="radio"
-                  aria-checked={modelo.tema === t}
-                  onClick={() => mudar("tema", t)}
-                  className={`inline-flex h-9 items-center gap-2 rounded-[9px] px-3 text-xs font-semibold transition ${
-                    modelo.tema === t ? "bg-superficie text-tinta shadow-sm" : "text-tinta-3 hover:text-tinta"
-                  }`}
-                >
-                  <span className={`h-4 w-3 rounded-[3px] ring-1 ring-linha-forte ${t === "claro" ? "bg-[#f7f5f0]" : "bg-[#141210]"}`} />
-                  {t === "claro" ? "Claro" : "Escuro"}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <h3 className={rotulo}>Cor de destaque</h3>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              {CORES.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-label={`Cor ${c}`}
-                  aria-pressed={modelo.cor === c}
-                  onClick={() => mudar("cor", c)}
-                  className={`h-8 w-8 rounded-full transition hover:scale-110 ${modelo.cor === c ? "ring-2 ring-tinta ring-offset-2 ring-offset-superficie" : ""}`}
-                  style={{ background: c }}
-                />
-              ))}
-              <label
-                className={`relative h-8 w-8 cursor-pointer overflow-hidden rounded-full ring-1 ring-linha-forte ${
-                  CORES.includes(modelo.cor) ? "" : "ring-2 ring-tinta ring-offset-2 ring-offset-superficie"
-                }`}
-                title="Outra cor"
-                style={CORES.includes(modelo.cor) ? undefined : { background: modelo.cor }}
-              >
-                <input type="color" value={modelo.cor} onChange={(e) => mudar("cor", e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label="Outra cor" />
-                {CORES.includes(modelo.cor) && <span className="grid h-full w-full place-items-center text-sm text-tinta-3">+</span>}
-              </label>
-              <span className="num ml-1 text-xs text-tinta-3">{modelo.cor}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className={rotulo}>Logo</h3>
-              <p id="logo-regra" className="text-xs text-tinta-3">
-                PNG, JPG, WebP ou SVG, até 512 KB
-              </p>
-            </div>
-            <span className="flex gap-2">
-              <label className={`${botao} cursor-pointer`}>
-                <ImagePlus className="h-3.5 w-3.5" /> {modelo.logo ? "Trocar" : "Enviar logo"}
-                <input
-                  type="file"
-                  aria-describedby="logo-regra"
-                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                  className="sr-only"
-                  onChange={(e) => escolherLogo(e.target.files?.[0])}
-                />
-              </label>
-              {modelo.logo && (
-                <button type="button" className={botao} onClick={() => mudar("logo", "")}>
-                  <Trash2 className="h-3.5 w-3.5" /> Tirar
-                </button>
-              )}
-            </span>
-          </div>
-          {modelo.logo && (
-            <div className="mt-4 grid gap-4 sm:grid-cols-[auto_1fr_1fr] sm:items-center">
-              <span className="grid h-16 w-24 place-items-center rounded-[10px] bg-rebaixo p-2">
-                <img src={modelo.logo} alt="Seu logo" className="max-h-full max-w-full object-contain" />
+    <div className="editor arte">
+      <div>
+        <div role="radiogroup" aria-label="Modelo da arte" className="arte-modelos">
+          {(
+            [
+              ["cartao", "Cartão"],
+              ["vitrine", "Vitrine"],
+              ["etiqueta", "Etiqueta"],
+            ] as const
+          ).map(([id, nome]) => (
+            <button key={id} type="button" role="radio" aria-checked={modelo.layout === id} onClick={() => mudar("layout", id)}>
+              <span>
+                <Miniatura layout={id} cor={modelo.cor} escuro={modelo.tema === "escuro"} />
               </span>
-              <div role="radiogroup" aria-label="Posição do logo" className="inline-flex gap-1 rounded-[12px] bg-rebaixo p-1">
-                {(
-                  [
-                    ["esquerda", AlignLeft, "Esquerda"],
-                    ["centro", AlignCenter, "Centro"],
-                    ["direita", AlignRight, "Direita"],
-                  ] as const
-                ).map(([p, Icone, nome]) => (
-                  <button
-                    key={p}
-                    type="button"
-                    role="radio"
-                    aria-checked={modelo.logo_posicao === p}
-                    aria-label={nome}
-                    title={nome}
-                    onClick={() => mudar("logo_posicao", p)}
-                    className={`grid h-9 flex-1 place-items-center rounded-[9px] transition ${
-                      modelo.logo_posicao === p ? "bg-superficie text-tinta shadow-sm" : "text-tinta-3 hover:text-tinta"
-                    }`}
-                  >
-                    <Icone className="h-4 w-4" />
-                  </button>
-                ))}
-              </div>
-              <label className="block">
-                <span className="flex justify-between text-xs font-semibold text-tinta-2">
-                  Tamanho <span className="num font-normal text-tinta-3">{`${modelo.logo_altura}px`}</span>
-                </span>
-                <input
-                  type="range"
-                  min={50}
-                  max={200}
-                  step={5}
-                  value={modelo.logo_altura}
-                  onChange={(e) => mudar("logo_altura", Number(e.target.value))}
-                  className="mt-2 w-full accent-[var(--sec-redes-fg)]"
-                />
-              </label>
-            </div>
+              {nome}
+            </button>
+          ))}
+        </div>
+        {troca("tema", "Tema da arte", [
+          ["claro", "Claro"],
+          ["escuro", "Escuro"],
+        ])}
+        <div className="arte-cores">
+          {CORES.map((c) => (
+            <button key={c} type="button" aria-label={`Cor ${c}`} aria-pressed={modelo.cor === c} onClick={() => mudar("cor", c)} style={{ background: c }} />
+          ))}
+          <label title="Outra cor" aria-pressed={!CORES.includes(modelo.cor)} style={CORES.includes(modelo.cor) ? undefined : { background: modelo.cor }}>
+            <input type="color" value={modelo.cor} onChange={(e) => mudar("cor", e.target.value)} aria-label="Outra cor" />
+            {CORES.includes(modelo.cor) && "+"}
+          </label>
+        </div>
+
+        <div className="formu text-left">
+          {texto("arroba", "@ do perfil", 31, "@seuperfil")}
+          {texto("chamada", "Chamada", 28)}
+          {texto("subchamada", "Linha de baixo", 40)}
+        </div>
+
+        <div className="botoes">
+          {modelo.logo && <img src={modelo.logo} alt="Seu logo" className="arte-logo" />}
+          <label className="fn-bot cursor-pointer">
+            <ImagePlus className="h-4 w-4" /> {modelo.logo ? "Trocar logo" : "Pôr logo"}
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="sr-only" onChange={(e) => escolherLogo(e.target.files?.[0])} />
+          </label>
+          {modelo.logo && (
+            <button type="button" className="fn-bot is-perigo" onClick={() => mudar("logo", "")}>
+              Tirar logo
+            </button>
           )}
         </div>
-
-        <div className="grid gap-4 p-5 sm:grid-cols-3">
-          <label className="block">
-            <span className={rotulo}>@ do perfil</span>
-            <input value={modelo.arroba} onChange={(e) => mudar("arroba", e.target.value)} placeholder="@seuperfil" className="campo mt-1.5 w-full text-sm" maxLength={31} />
-          </label>
-          <label className="block">
-            <span className={rotulo}>Chamada</span>
-            <input value={modelo.chamada} onChange={(e) => mudar("chamada", e.target.value)} className="campo mt-1.5 w-full text-sm" maxLength={28} />
-          </label>
-          <label className="block">
-            <span className={rotulo}>Linha de baixo</span>
-            <input value={modelo.subchamada} onChange={(e) => mudar("subchamada", e.target.value)} className="campo mt-1.5 w-full text-sm" maxLength={40} />
-          </label>
-          <p className="text-xs leading-relaxed text-tinta-3 sm:col-span-3">
-            O Instagram não deixa nenhuma API pôr o adesivo de link no story. Por isso a arte chama para o seu grupo, e o link fica na bio.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 p-5">
-          <span className="text-xs text-tinta-3">{salvo ? "Os próximos stories saem assim." : "Mudanças ainda não salvas."}</span>
-          <span className="flex gap-2">
-            {!salvo && (
-              <button type="button" className={botao} onClick={() => setModelo(estado.modelo)}>
-                Desfazer
-              </button>
-            )}
-            <button
-              type="button"
-              className={botaoForte}
-              disabled={!!ocupado || salvo}
-              onClick={() => acao("salvar_modelo", { modelo }, "Modelo salvo. Os próximos stories saem assim.")}
-            >
-              {salvo ? "Modelo salvo" : ocupado === "salvar_modelo" ? "Salvando..." : "Salvar modelo"}
-            </button>
-          </span>
-        </div>
+        {modelo.logo && (
+          <>
+            <div className="mt-5">
+              {troca("logo_posicao", "Lugar do logo", [
+                ["esquerda", "Esquerda"],
+                ["centro", "Centro"],
+                ["direita", "Direita"],
+              ])}
+            </div>
+            <input type="range" min={50} max={200} step={5} value={modelo.logo_altura} onChange={(e) => mudar("logo_altura", Number(e.target.value))} aria-label="Tamanho do logo" className="regua" />
+          </>
+        )}
+        <p className="dica mt-6">O Instagram não deixa pôr o adesivo de link por fora do aplicativo: o link fica na bio.</p>
       </div>
 
       {/* CELULAR */}
-      <div className="lg:sticky lg:top-6 lg:self-start">
-        <div className="mx-auto w-full max-w-[300px]">
-          <div className="relative aspect-[9/19.5] overflow-hidden rounded-[46px] bg-[#0f0f0f] p-[9px] shadow-[0_30px_60px_-24px_rgba(0,0,0,0.55)]">
-            <div className="relative h-full w-full overflow-hidden rounded-[38px] bg-[#1c1917]">
+      <div className="arte-celular">
+        <div className="mx-auto w-full max-w-[250px]">
+          <div className="relative aspect-[9/19.5] overflow-hidden rounded-[40px] bg-[#0f0f0f] p-[9px] shadow-[0_30px_60px_-24px_rgba(0,0,0,0.55)]">
+            <div className="relative h-full w-full overflow-hidden rounded-[32px] bg-[#1c1917]">
               {previa ? (
                 <img
                   src={previa}
@@ -316,7 +202,7 @@ export function AbaArte({
                   className={`absolute inset-x-0 top-1/2 w-full -translate-y-1/2 transition-opacity duration-300 ${gerando ? "opacity-70" : "opacity-100"}`}
                 />
               ) : (
-                <span className="grid h-full place-items-center text-xs text-white/60">Gerando prévia...</span>
+                <span className="grid h-full place-items-center text-[13px] text-white/60">Gerando prévia...</span>
               )}
               {barras && previa && (
                 <>
@@ -326,8 +212,8 @@ export function AbaArte({
                       <span className="h-[2px] flex-1 rounded-full bg-white/40" />
                       <span className="h-[2px] flex-1 rounded-full bg-white/40" />
                     </div>
-                    <div className="mt-2.5 flex items-center gap-2 text-[11px] font-semibold text-white">
-                      <span className="grid h-7 w-7 place-items-center overflow-hidden rounded-full bg-white/20 text-[10px] ring-2 ring-[#d62976]">
+                    <div className="mt-2.5 flex items-center gap-2 text-[13px] font-semibold text-white">
+                      <span className="grid h-7 w-7 place-items-center overflow-hidden rounded-full bg-white/20 text-[13px] ring-2 ring-[#d62976]">
                         {instagram?.avatar ? <img src={instagram.avatar} alt="" className="h-full w-full object-cover" /> : perfil.slice(0, 1).toUpperCase()}
                       </span>
                       <span className="truncate">{perfil}</span>
@@ -335,7 +221,7 @@ export function AbaArte({
                     </div>
                   </div>
                   <div className="absolute inset-x-0 bottom-0 flex items-center gap-2.5 bg-gradient-to-t from-black/40 to-transparent px-3.5 pb-6 pt-10">
-                    <span className="flex-1 rounded-full border border-white/70 px-3 py-2 text-[11px] text-white">Enviar mensagem</span>
+                    <span className="flex-1 rounded-full border border-white/70 px-3 py-2 text-[13px] text-white">Enviar mensagem</span>
                     <Heart className="h-5 w-5 text-white" />
                     <Send className="h-5 w-5 text-white" />
                   </div>
@@ -345,45 +231,24 @@ export function AbaArte({
             </div>
           </div>
 
-          {/* Troca a oferta da previa */}
-          <div className="mt-4 flex items-center gap-2">
-            <button
-              type="button"
-              className={`${botao} w-9 shrink-0 px-0`}
-              disabled={indice <= 0}
-              onClick={() => setIndice((i) => i - 1)}
-              aria-label="Oferta anterior"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <div className="min-w-0 flex-1 text-center">
-              {exemplo ? (
-                <>
-                  <span className="block truncate text-xs font-semibold text-tinta">{exemplo.titulo}</span>
-                  <span className="num block text-[11px] text-tinta-3">
-                    {`${reais(exemplo.preco)} · oferta ${indice + 1} de ${estado.exemplos.length}`}
-                  </span>
-                </>
-              ) : (
-                <span className="text-xs text-tinta-3">Oferta de exemplo</span>
-              )}
-            </div>
-            <button
-              type="button"
-              className={`${botao} w-9 shrink-0 px-0`}
-              disabled={indice >= estado.exemplos.length - 1}
-              onClick={() => setIndice((i) => i + 1)}
-              aria-label="Próxima oferta"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-          <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 text-xs text-tinta-3">
-            <input type="checkbox" checked={barras} onChange={(e) => setBarras(e.target.checked)} className="accent-[var(--sec-redes-fg)]" />
-            Mostrar as barras do Instagram
+          <TrocarExemplo exemplos={estado.exemplos} indice={indice} trocar={setIndice} />
+          <label className="mt-4 flex cursor-pointer items-center justify-center gap-2.5 text-[15px]">
+            <input type="checkbox" checked={barras} onChange={(e) => setBarras(e.target.checked)} className="h-5 w-5 accent-[#c2410c]" />
+            Barras do Instagram
           </label>
         </div>
       </div>
+
+      {!salvo && (
+        <div className="guardar">
+          <button type="button" className="fn-bot" onClick={() => setModelo(estado.modelo)}>
+            Desfazer
+          </button>
+          <button type="button" className="fn-bot is-forte" disabled={!!ocupado} onClick={() => acao("salvar_modelo", { modelo }, "Salvo. Os próximos stories saem assim.")}>
+            {ocupado === "salvar_modelo" ? "Salvando" : "Salvar arte"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

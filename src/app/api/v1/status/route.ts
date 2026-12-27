@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { autenticarApiV1 } from "@/lib/api-tokens";
+import { entrarNaApi } from "@/lib/api-tokens";
 import { getDb } from "@/lib/db";
-import { getConfigAutomacao } from "@/lib/db-v4";
+import { lerBuscaMin } from "@/lib/db-v4";
 import { cabecalhosWhatsapp } from "@/lib/segredo-interno";
 
 export const dynamic = "force-dynamic";
@@ -9,13 +9,8 @@ export const dynamic = "force-dynamic";
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
 
 export async function GET(req: Request) {
-  const auth = autenticarApiV1(req);
-  if (!auth.ok) {
-    return NextResponse.json(
-      { erro: "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..." },
-      { status: 401 }
-    );
-  }
+  const acesso = entrarNaApi(req, "ler");
+  if (acesso instanceof Response) return acesso;
 
   const db = getDb();
   const totalOfertas = (db.prepare("SELECT COUNT(*) as total FROM ofertas").get() as { total: number }).total;
@@ -24,11 +19,10 @@ export async function GET(req: Request) {
       total: number;
     }
   ).total;
-  const automacao = getConfigAutomacao();
 
   let whatsapp: Record<string, unknown> = { online: false, instancias: [] };
   try {
-    const r = await fetch(`${WA_URL}/status`, { cache: "no-store", headers: cabecalhosWhatsapp() });
+    const r = await fetch(`${WA_URL}/status`, { cache: "no-store", signal: AbortSignal.timeout(20_000), headers: cabecalhosWhatsapp() });
     if (r.ok) whatsapp = { online: true, ...(await r.json()) };
   } catch {
     /* offline */
@@ -36,10 +30,10 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     ok: true,
-    token_origem: auth.origem,
+    token_origem: acesso.origem,
     ofertas_total: totalOfertas,
     ofertas_pendentes: pendentes,
-    piloto: automacao,
+    busca_minutos: lerBuscaMin(),
     whatsapp,
   });
 }

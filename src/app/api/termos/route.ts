@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import {
   TERMOS_VERSAO,
   definirFontesTerceiros,
@@ -19,11 +20,11 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as {
+  const body = await lerCorpo<{
     acao?: "aceitar" | "fontes_terceiros";
     liberar?: boolean;
     ciente?: boolean;
-  };
+  }>(req, "acao");
 
   if (body.acao === "aceitar") {
     registrarAceiteTermos();

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { gerarId } from "@/lib/db";
 import { getDbV3, type GrupoCascata } from "@/lib/db-v3";
 
@@ -19,7 +20,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const db = getDbV3();
-  const body = (await req.json()) as Partial<GrupoCascata>;
+  const body = await lerCorpo<Partial<GrupoCascata>>(req, "id", "campanha_slug", "campanha_nome", "nome_grupo", "link_convite");
   if (!body.campanha_slug?.trim() || !body.nome_grupo?.trim() || !body.link_convite?.trim()) {
     return NextResponse.json(
       { erro: "Slug da campanha, nome do grupo e link de convite sao obrigatorios." },
@@ -62,7 +63,7 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   const db = getDbV3();
-  const body = (await req.json()) as Partial<GrupoCascata> & { id?: string };
+  const body = await lerCorpo<Partial<GrupoCascata> & { id?: string }>(req, "id", "campanha_slug", "campanha_nome", "nome_grupo", "link_convite");
   if (!body.id) return NextResponse.json({ erro: "ID obrigatorio." }, { status: 400 });
 
   if (typeof body.membros_atuais === "number") {

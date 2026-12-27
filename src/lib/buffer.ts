@@ -5,7 +5,6 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
-import { imagemParaBuffer } from "./arte-whatsapp";
 import { textoParaRede } from "./texto-redes";
 
 const API = "https://api.buffer.com";
@@ -14,8 +13,6 @@ const CONTAS = "buffer_contas";
 // Versao antiga guardava uma chave so; migra na primeira leitura
 const CHAVE_ANTIGA = "buffer_chave";
 const ORG_ANTIGA = "buffer_org";
-
-export const PREFIXO_BUFFER = "buffer:";
 
 /** Redes que o pega publica pelo Buffer. As outras (TikTok, YouTube, Pinterest...) pedem video ou outro formato. */
 export const REDES_BUFFER: Record<string, string> = {
@@ -88,17 +85,13 @@ function gravarContas(contas: ContaBuffer[]) {
   cacheCanais = null;
 }
 
-export function bufferConfigurado(): boolean {
-  return contasBuffer().length > 0;
-}
-
 /** Final da chave, para a tela mostrar qual esta salva sem expor a chave. */
 export function mascararChave(chave: string): string {
   return chave ? `••••${chave.slice(-4)}` : "";
 }
 
 async function graphql<T>(chave: string, query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  if (!chave) throw new Error("Conecte uma conta do Buffer em Outras Redes.");
+  if (!chave) throw new Error("Conecte uma conta do Buffer em Redes.");
   const res = await fetch(API, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${chave}` },
@@ -261,9 +254,9 @@ export async function publicarOfertaNoBuffer(
   canalId: string,
   rede: string,
   oferta: Oferta,
-  mensagem: string,
-  usarArte = false
+  mensagem: string
 ): Promise<{ ok: boolean; detalhe: string }> {
+  let pediu = false;
   try {
     if (!(rede in REDES_BUFFER)) return { ok: false, detalhe: `O pega ainda não publica em ${rede} pelo Buffer.` };
     const conta = await contaDoCanal(canalId);
@@ -277,20 +270,18 @@ export async function publicarOfertaNoBuffer(
       input.metadata = { instagram: { type: "story", shouldShareToFeed: false } };
     } else {
       input.text = textoParaRede(rede, oferta, mensagem);
+      if (/^https:\/\//i.test(oferta.imagem_url || "")) input.assets = [{ image: { url: oferta.imagem_url } }];
       if (rede === "facebook") input.metadata = { facebook: { type: "post" } };
-      // Facebook com arte ligada: mesma arte quadrada e identidade do WhatsApp. Erro na geracao
-      // cai sozinho pra foto original (ver lib/arte-whatsapp), sem travar a publicacao.
-      const imagem = rede === "facebook" && usarArte ? await imagemParaBuffer(oferta, true) : { url: oferta.imagem_url };
-      if (imagem.jpeg) input.assets = [{ image: { id: await subirImagem(conta, imagem.jpeg) } }];
-      else if (/^https:\/\//i.test(imagem.url || "")) input.assets = [{ image: { url: imagem.url } }];
     }
 
+    pediu = true;
     const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input });
     const post = d.createPost?.post;
     if (!post) return { ok: false, detalhe: d.createPost?.message || "O Buffer não aceitou o post." };
     if (post.status === "error") return { ok: false, detalhe: "O Buffer aceitou, mas a rede recusou o post." };
     return { ok: true, detalhe: `Publicado pelo Buffer (${REDES_BUFFER[rede]}).` };
   } catch (e) {
+    if (e instanceof Error && e.name === "TimeoutError") return { ok: false, detalhe: pediu ? "O Buffer demorou e não confirmou o post." : "O Buffer demorou demais para responder." };
     return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao falar com o Buffer." };
   }
 }

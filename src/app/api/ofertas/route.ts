@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
-import { expirarOfertasAntigas, getDb, gerarId, type Marca, type Oferta } from "@/lib/db";
-import { parsearTextoOferta } from "@/lib/parser";
-import { jaExisteRecente } from "@/lib/coletor";
-import { registrarCupomAutomatico } from "@/lib/scraper-og";
-import { registrarPrecoHistorico } from "@/lib/db-v3";
+import { lerCorpo } from "@/lib/corpo";
+import { criarOferta } from "@/lib/criar-oferta";
+import { expirarOfertasAntigas, getDb, type Oferta } from "@/lib/db";
 
 export async function GET(req: Request) {
   expirarOfertasAntigas();
@@ -54,73 +52,12 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const db = getDb();
-  const body = (await req.json()) as {
-    texto?: string;
-    marca_id?: string;
-    aprovar?: boolean;
-    forcar_duplicada?: boolean;
-  };
-
-  if (!body.texto || !body.texto.trim()) {
-    return NextResponse.json({ erro: "Cole um texto ou link de oferta." }, { status: 400 });
-  }
-
-  const marca = (
-    body.marca_id
-      ? db.prepare("SELECT * FROM marcas WHERE id = ?").get(body.marca_id)
-      : db.prepare("SELECT * FROM marcas ORDER BY criado_em ASC LIMIT 1").get()
-  ) as Marca | undefined;
-
-  if (!marca) {
-    return NextResponse.json({ erro: "Nenhuma marca encontrada." }, { status: 400 });
-  }
-
-  const parseada = await parsearTextoOferta(body.texto, marca);
-
-  if (!body.forcar_duplicada && jaExisteRecente(parseada.hash_dedup)) {
-    return NextResponse.json(
-      {
-        erro: "Oferta repetida bloqueada pela deduplicacao.",
-        duplicada: true,
-        parseada,
-      },
-      { status: 409 }
-    );
-  }
-
-  const id = gerarId("ofr");
-  const agora = new Date().toISOString();
-  const statusInicial = body.aprovar ? "aprovada" : "nova";
-
-  db.prepare(`
-    INSERT INTO ofertas (
-      id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
-      cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
-      cliques, exemplo, texto_original, criado_em, enviada_em
-    ) VALUES (?, ?, 'fnt_manual', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, NULL)
-  `).run(
-    id,
-    marca.id,
-    parseada.titulo,
-    parseada.loja,
-    parseada.preco,
-    parseada.preco_antigo,
-    parseada.desconto_pct,
-    parseada.cupom,
-    parseada.url_original,
-    parseada.url_afiliado,
-    parseada.imagem_url,
-    parseada.hash_dedup,
-    statusInicial,
-    body.texto.trim(),
-    agora
-  );
-
-  if (parseada.cupom) registrarCupomAutomatico(parseada.cupom, parseada.loja, parseada.titulo);
-  registrarPrecoHistorico(parseada.hash_dedup, parseada.preco);
-  const oferta = db.prepare("SELECT * FROM ofertas WHERE id = ?").get(id);
-  return NextResponse.json({ oferta, parseada }, { status: 201 });
+  const body = await lerCorpo<{ texto?: string; marca_id?: string; aprovar?: boolean; forcar_duplicada?: boolean }>(req, "texto", "marca_id");
+  if (!body.texto?.trim()) return NextResponse.json({ erro: "Cole um texto ou link de oferta." }, { status: 400 });
+  const r = await criarOferta({ texto: body.texto, marcaId: body.marca_id, aprovada: Boolean(body.aprovar), forcar: Boolean(body.forcar_duplicada) });
+  if (!("erro" in r)) return NextResponse.json(r, { status: 201 });
+  if (r.erro === "repetida") return NextResponse.json({ erro: "Essa oferta já está no painel.", duplicada: true, parseada: r.parseada }, { status: 409 });
+  return NextResponse.json({ erro: "Nenhuma marca encontrada." }, { status: 400 });
 }
 
 export async function DELETE(req: Request) {

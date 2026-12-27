@@ -4,22 +4,27 @@ import { tokenDoPedido, validarTokenApi } from "@/lib/api-tokens";
 import { ehChamadaInterna } from "@/lib/segredo-interno";
 
 /**
- * Toda a /api exige login (negacao por padrao). Liberado sem login: so entrar/instalar,
- * o "reportar cupom" da vitrine publica e a pagina publica de entrada em grupo (/entrar/[slug]).
- * A /api/v1 tambem aceita token de API. Chamadas entre os processos locais usam o
- * segredo interno (dados/segredo-interno).
+ * Tudo exige login (negacao por padrao), telas e /api. O layout sozinho nao basta: o Next monta a
+ * tela junto com ele e os dados iam na resposta que mandava para o login.
+ * Na /api, sem login: so entrar/instalar, o comeco e o "reportar cupom" da vitrine publica.
+ * A /api/v1 tambem aceita token de API.
+ * Chamadas entre os processos locais usam o segredo interno (dados/segredo-interno).
  */
 export const config = {
-  matcher: "/api/:path*",
+  matcher: "/((?!_next/static/|_next/image).*)",
   runtime: "nodejs",
 };
 
 const ROTAS_PUBLICAS: Array<{ metodos: string[]; rota: RegExp }> = [
   { metodos: ["GET", "POST"], rota: /^\/api\/auth\/?$/ },
+  { metodos: ["GET"], rota: /^\/api\/vivo\/?$/ },
+  // Seguir no X vem antes de criar a conta. Com a conta criada, a propria rota pede login
+  { metodos: ["POST"], rota: /^\/api\/comeco\/?$/ },
   { metodos: ["POST"], rota: /^\/api\/cupons\/[^/]+\/reportar\/?$/ },
-  { metodos: ["GET"], rota: /^\/api\/entrar\/[^/]+\/?$/ },
-  { metodos: ["GET"], rota: /^\/api\/entrar\/[^/]+\/ir\/?$/ },
 ];
+
+/** O que qualquer pessoa abre: vitrine, bio, links dos grupos, entrar, instalar, termos e os desenhos. */
+const TELAS_PUBLICAS = /^\/(vitrine|bio|instalar(\/[^/]+)?|entrar(\/[^/]+)?|termos|logo|icon\.svg|l\/[^/]+|ir\/[^/]+|logos\/[^/]+)\/?$/;
 
 const METODOS_SEGUROS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -50,6 +55,14 @@ function erro(status: number, mensagem: string) {
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  if (!/^\/api(\/|$)/.test(pathname)) {
+    if (TELAS_PUBLICAS.test(pathname) || usuarioPorCookie(req.cookies.get(COOKIE_NOME)?.value)) return NextResponse.next();
+    // Mostra o login no mesmo endereco: redirecionar daqui levaria a localhost, mesmo atras de um dominio
+    // Sempre http: atras de um proxy com HTTPS o endereco chega como https://localhost, e o painel so fala http
+    const entrar = new URL("/entrar", req.url);
+    entrar.protocol = "http:";
+    return NextResponse.rewrite(entrar);
+  }
   const metodo = req.method.toUpperCase();
   const permitidos = hostsPermitidos();
 
@@ -67,7 +80,7 @@ export function middleware(req: NextRequest) {
 
   // 3. /api/v1 com token de API (extensao, n8n, IA). Token nao e enviado sozinho pelo navegador,
   //    entao nao precisa da checagem de origem.
-  if (pathname.startsWith("/api/v1/") && validarTokenApi(tokenDoPedido(req.headers))) {
+  if ((pathname.startsWith("/api/v1/") || pathname === "/api/mcp") && validarTokenApi(tokenDoPedido(req.headers))) {
     return NextResponse.next();
   }
 
@@ -90,7 +103,7 @@ export function middleware(req: NextRequest) {
 
   if (usuarioPorCookie(req.cookies.get(COOKIE_NOME)?.value)) return NextResponse.next();
 
-  return erro(401, pathname.startsWith("/api/v1/")
+  return erro(401, pathname.startsWith("/api/v1/") || pathname === "/api/mcp"
     ? "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..."
     : "Faca login no painel.");
 }

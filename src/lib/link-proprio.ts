@@ -37,6 +37,7 @@ function db() {
         criado_em TEXT NOT NULL
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_links_oferta_jid ON links_curtos(oferta_id, jid);
+      CREATE INDEX IF NOT EXISTS idx_links_codigo ON links_curtos(codigo, jid, oferta_id);
       CREATE TABLE IF NOT EXISTS cliques (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         codigo TEXT NOT NULL,
@@ -45,13 +46,17 @@ function db() {
         visitante TEXT NOT NULL DEFAULT '',
         unico INTEGER NOT NULL DEFAULT 1
       );
-      CREATE INDEX IF NOT EXISTS idx_cliques_data ON cliques(criado_em);
+      CREATE INDEX IF NOT EXISTS idx_cliques_resumo ON cliques(criado_em, codigo, unico, aparelho);
+      DROP INDEX IF EXISTS idx_cliques_data;
       CREATE INDEX IF NOT EXISTS idx_cliques_codigo ON cliques(codigo, visitante);
     `);
     pronto = true;
   }
   return d;
 }
+
+/** Cria as tabelas de link e clique, para quem so vai ler. */
+export const prepararLinks = () => void db();
 
 export function lerLinkProprio(): ConfigLinkProprio {
   const v = (db().prepare("SELECT valor FROM configuracoes WHERE chave = 'link_proprio'").get() as { valor: string } | undefined)?.valor;
@@ -196,23 +201,38 @@ export function registrarClique(codigo: string, ip: string, ua: string, aparelho
   );
 }
 
-export interface CliqueComCanal {
-  codigo: string;
-  criado_em: string;
-  aparelho: string;
-  unico: number;
-  jid: string;
-  oferta_id: string;
+/** Quarto de hora em UTC ("2026-12-26T08:3"): pequeno o bastante para qualquer fuso, grande para nao ler clique a clique. */
+export const QUARTO = (coluna: string) => `substr(${coluna}, 1, 14) || (CAST(substr(${coluna}, 15, 2) AS INTEGER) / 15)`;
+
+/** Conta os cliques de uma oferta desde uma data (de um canal so, se vier o jid). */
+export function contadorDeCliques(desde: string, jid?: string): (ofertaId: string) => number {
+  const contar = db().prepare(
+    `SELECT COUNT(*) AS n FROM links_curtos l JOIN cliques c ON c.codigo = l.codigo WHERE l.oferta_id = ? AND c.criado_em >= ?${jid ? " AND l.jid = ?" : ""}`
+  );
+  return (ofertaId) => (contar.get(...(jid ? [ofertaId, desde, jid] : [ofertaId, desde])) as { n: number }).n;
 }
 
-export function cliquesDesde(desde: string): CliqueComCanal[] {
-  return db()
+/** Tudo de clique que a tela de Vendas mostra, ja somado pelo banco. O + em codigo obriga a comecar pela data. */
+export function resumoDeCliques(desde: string) {
+  const d = db();
+  const porOfertaECanal = d
     .prepare(
-      `SELECT c.codigo, c.criado_em, c.aparelho, c.unico,
-              COALESCE(l.jid, CASE WHEN c.codigo = '${CODIGO_BIO}' THEN '${JID_BIO}' ELSE '' END) AS jid,
-              COALESCE(l.oferta_id, '') AS oferta_id
-       FROM cliques c LEFT JOIN links_curtos l ON l.codigo = c.codigo
-       WHERE c.criado_em >= ? ORDER BY c.criado_em DESC LIMIT 200000`
+      `SELECT COALESCE(l.jid, '') AS jid, COALESCE(l.oferta_id, '') AS oferta_id, SUM(c.n) AS total, SUM(c.u) AS unicos, SUM(c.cel) AS celular, MAX(c.ultimo) AS ultimo
+       FROM (SELECT codigo, COUNT(*) AS n, SUM(unico) AS u, SUM(aparelho = 'celular') AS cel, MAX(criado_em) AS ultimo
+             FROM cliques WHERE criado_em >= ? AND codigo != '${CODIGO_BIO}' GROUP BY +codigo) c
+       LEFT JOIN links_curtos l ON l.codigo = c.codigo GROUP BY 1, 2 ORDER BY ultimo DESC`
     )
-    .all(desde) as unknown as CliqueComCanal[];
+    .all(desde) as Array<{ jid: string; oferta_id: string; total: number; unicos: number; celular: number; ultimo: string }>;
+  const bio = (d.prepare(`SELECT COUNT(*) AS n FROM cliques WHERE codigo = '${CODIGO_BIO}' AND criado_em >= ?`).get(desde) as { n: number }).n;
+  const porQuarto = d
+    .prepare(`SELECT ${QUARTO("criado_em")} AS quarto, COUNT(*) AS n FROM cliques WHERE criado_em >= ? AND codigo != '${CODIGO_BIO}' GROUP BY 1`)
+    .all(desde) as Array<{ quarto: string; n: number }>;
+  const ultimaHora = d
+    .prepare(`SELECT criado_em FROM cliques WHERE criado_em >= ? AND codigo != '${CODIGO_BIO}' ORDER BY criado_em DESC`)
+    .all(new Date(Date.now() - 3_600_000).toISOString()) as Array<{ criado_em: string }>;
+  const ultimo =
+    (d.prepare(`SELECT criado_em FROM cliques WHERE criado_em >= ? AND codigo != '${CODIGO_BIO}' ORDER BY criado_em DESC LIMIT 1`).get(desde) as
+      | { criado_em: string }
+      | undefined)?.criado_em || "";
+  return { porOfertaECanal, bio, porQuarto, ultimaHora, ultimo };
 }

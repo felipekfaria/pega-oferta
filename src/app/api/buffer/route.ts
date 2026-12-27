@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import {
-  PREFIXO_BUFFER,
   contasBuffer,
   listarCanaisBuffer,
   mascararChave,
@@ -13,6 +13,7 @@ import {
 import { lerRegrasRedes } from "@/lib/regras-redes";
 import { aplicarRegrasNoCanal } from "@/lib/regras-redes-canais";
 import { lerModeloArte, salvarModeloArte, validarModelo } from "@/lib/arte-story";
+import { PREFIXO_BUFFER } from "@/lib/canais";
 import { adicionarGrupo, atualizarGrupo, listarGrupos, removerGrupo } from "@/lib/grupos";
 import { getConfigOperacao, getDb, type Marca, type Oferta } from "@/lib/db";
 import { inicioDoDiaISO } from "@/lib/disparador";
@@ -56,7 +57,6 @@ function destinos() {
       rede: g.instancia,
       automatico: g.modo === "auto",
       intervalo_min: g.intervalo_envio_min,
-      arte_rede: g.arte_rede === "gerada",
       hoje: numeros.get(g.jid)?.hoje || 0,
       erros_hoje: numeros.get(g.jid)?.erros_hoje || 0,
       ultimo: numeros.get(g.jid)?.ultimo || null,
@@ -155,7 +155,7 @@ function ligarCanal(canal: CanalBuffer | undefined): string {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as Corpo;
+  const body = await lerCorpo<Corpo>(req);
   try {
     switch (body.acao) {
       case "adicionar_conta":
@@ -180,7 +180,7 @@ export async function POST(req: Request) {
       }
       case "ligar_varios": {
         const { canais } = await listarCanaisBuffer();
-        const ids = new Set((body.canal_ids || []).map(String));
+        const ids = new Set((Array.isArray(body.canal_ids) ? body.canal_ids : []).map(String));
         const falhas = canais.filter((c) => ids.has(c.id)).map(ligarCanal).filter(Boolean);
         if (falhas.length === ids.size && ids.size > 0) return NextResponse.json({ erro: falhas[0] }, { status: 400 });
         break;

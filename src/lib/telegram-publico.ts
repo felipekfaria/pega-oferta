@@ -2,7 +2,6 @@
  * Espelho de canal PUBLICO do Telegram pela previa da web (https://t.me/s/<canal>).
  * Sem login, sem API ID e sem numero de telefone: nao ha conta para ser banida.
  * So funciona com canal publico que deixa a previa ligada (a maioria dos canais de oferta).
- * Sem dependencias para poder ser testado direto (tests/telegram-publico.test.mjs).
  */
 
 export interface PostTelegram {

@@ -11,6 +11,7 @@
  * - POST /desconectar      -> encerra sessao de uma instancia ({ instancia })
  * - POST /espelho          -> salva lista de grupos espelhados
  * - POST /enviar           -> envia texto (ou foto + legenda) pela instancia escolhida
+ * - Conversas uma a uma (responder, reagir, editar, apagar, audio, foto de perfil...): privado.ts
  */
 import http from "node:http";
 import { lookup } from "node:dns/promises";
@@ -24,13 +25,21 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  generateMessageIDV2,
   isJidGroup,
+  isJidNewsletter,
   S_WHATSAPP_NET,
   useMultiFileAuthState,
+  type MiscMessageGenerationOptions,
   type WASocket,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import QRCode from "qrcode";
+import { acharJid, criarPrivado, Recusado, telefoneDa } from "./privado.js";
+import { comPrevia } from "./miniatura.js";
+
+// A sessao do WhatsApp vale como a senha do numero: so o dono do computador le o que este servico grava
+process.umask(0o077);
 
 const HOST = process.env.WHATSAPP_HOST || "127.0.0.1";
 const PORT = Number(process.env.WHATSAPP_PORT) || 4320;
@@ -43,12 +52,17 @@ const CACHE_GRUPOS_TTL_MS = 5 * 60_000;
  * Segredo compartilhado com o painel (dados/segredo-interno na raiz do projeto).
  * Autentica os pedidos que chegam aqui e as chamadas que este servico faz ao painel.
  */
-function lerSegredoInterno(): string {
-  const doEnv = (process.env.PEGA_SEGREDO_INTERNO || "").trim();
-  if (doEnv) return doEnv;
+function dirDados(): string {
   const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   const dir = process.env.PEGA_DADOS_DIR || path.join(raiz, "dados");
   fsSync.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function lerSegredoInterno(): string {
+  const doEnv = (process.env.PEGA_SEGREDO_INTERNO || "").trim();
+  if (doEnv) return doEnv;
+  const dir = dirDados();
   const arquivo = path.join(dir, "segredo-interno");
   for (let i = 0; i < 5; i++) {
     try {
@@ -95,6 +109,8 @@ interface GrupoInfo {
   participantes: number;
   espelhando: boolean;
   souAdmin: boolean;
+  /** So admin escreve nesse grupo. */
+  soAdmin: boolean;
   instancia: string;
   instancia_nome: string;
   numero: string | null;
@@ -111,6 +127,10 @@ interface InstanciaWa {
   iniciando: boolean;
   gruposCache: GrupoInfo[];
   gruposCacheEm: number;
+  /** Ultimo motivo de a lista de canais nao vir, para nao repetir no registro. */
+  erroCanais?: string;
+  /** Quem esta em cada grupo, so em numeros, para nao mandar convite a quem ja entrou. */
+  gruposPessoas: Map<string, Set<string>>;
   buscandoGrupos: Promise<GrupoInfo[]> | null;
   /** Quedas seguidas sem reabrir: define a espera da proxima tentativa. */
   tentativas: number;
@@ -120,6 +140,10 @@ interface InstanciaWa {
   vigia: ReturnType<typeof setInterval> | null;
   /** Motivo da ultima queda, para a tela e o log. */
   ultimaQueda: string;
+  /** "Saiu pelo celular" seguidos: so apaga a sessao se repetir (o 401 as vezes e passageiro). */
+  saidas: number;
+  /** Desde quando esta tentando reconectar (0 = conectado ou parado). */
+  reconectandoDesde: number;
 }
 
 interface MsgCache {
@@ -171,12 +195,15 @@ function criarRegistroInstancia(id: string, nome?: string): InstanciaWa {
     iniciando: false,
     gruposCache: [],
     gruposCacheEm: 0,
+    gruposPessoas: new Map(),
     buscandoGrupos: null,
     tentativas: 0,
     sessaoRuim: 0,
     reconexao: null,
     vigia: null,
     ultimaQueda: "",
+    saidas: 0,
+    reconectandoDesde: 0,
   };
   instancias.set(id, inst);
   return inst;
@@ -288,6 +315,7 @@ async function processarMensagemGrupoEspelhado(item: MsgCache) {
   if (temLink) {
     await fetch(`${APP_URL}/api/v1/ofertas`, {
       method: "POST",
+      signal: AbortSignal.timeout(60_000),
       headers: CABECALHOS_PAINEL,
       body: JSON.stringify({
         texto,
@@ -301,6 +329,7 @@ async function processarMensagemGrupoEspelhado(item: MsgCache) {
   if (temPistaCupom) {
     await fetch(`${APP_URL}/api/cupons/capturar`, {
       method: "POST",
+      signal: AbortSignal.timeout(60_000),
       headers: CABECALHOS_PAINEL,
       body: JSON.stringify({
         texto,
@@ -361,6 +390,54 @@ function mesmoNumero(a: string, b: string): boolean {
   return false;
 }
 
+/** A mesma consulta que o WhatsApp Web faz para mostrar os canais. A biblioteca nao traz pronta. */
+const CONSULTA_CANAIS = "6388546374527196";
+
+interface CanalBruto {
+  id?: string;
+  thread_metadata?: { name?: { text?: string }; subscribers_count?: string };
+  viewer_metadata?: { role?: string } | null;
+}
+
+/** Os canais em que este numero publica (dono ou admin). So le. Se a consulta falhar, ficam os que ja estavam na lista. */
+async function buscarCanais(inst: InstanciaWa, s: WASocket): Promise<GrupoInfo[]> {
+  try {
+    const r = (await comPrazo(
+      s.query({
+        tag: "iq",
+        attrs: { id: s.generateMessageTag(), type: "get", to: S_WHATSAPP_NET, xmlns: "w:mex" },
+        content: [{ tag: "query", attrs: { query_id: CONSULTA_CANAIS }, content: Buffer.from(JSON.stringify({ variables: {} })) }],
+      }),
+      5_000,
+      "a lista de canais demorou"
+    )) as { content?: unknown };
+    const no = Array.isArray(r?.content) ? (r.content as Array<{ tag: string; content?: unknown }>).find((c) => c.tag === "result") : undefined;
+    if (!no?.content) throw new Error("resposta vazia");
+    const lido = JSON.parse(Buffer.from(no.content as Uint8Array).toString("utf8")) as { data?: { xwa2_newsletter_subscribed?: CanalBruto[] | null }; errors?: Array<{ message?: string }> };
+    const lista = lido.data?.xwa2_newsletter_subscribed;
+    if (!Array.isArray(lista)) throw new Error(lido.errors?.[0]?.message || "resposta em outro formato");
+    inst.erroCanais = "";
+    return lista
+      .filter((c) => c.id && isJidNewsletter(c.id) && /^(owner|admin)$/i.test(c.viewer_metadata?.role || ""))
+      .map((c) => ({
+        jid: c.id!,
+        nome: c.thread_metadata?.name?.text || "Canal",
+        participantes: Number(c.thread_metadata?.subscribers_count) || 0,
+        espelhando: false,
+        souAdmin: true,
+        soAdmin: true,
+        instancia: inst.id,
+        instancia_nome: inst.nome,
+        numero: inst.numero,
+      }));
+  } catch (e) {
+    const motivo = e instanceof Error ? e.message : String(e);
+    if (inst.erroCanais !== motivo) registrar(inst, `nao deu para ler os canais: ${motivo}`);
+    inst.erroCanais = motivo;
+    return inst.gruposCache.filter((g) => isJidNewsletter(g.jid));
+  }
+}
+
 async function atualizarCacheGrupos(inst: InstanciaWa, forcar = false): Promise<GrupoInfo[]> {
   if (!inst.sock || inst.estado !== "conectado") {
     return inst.gruposCache;
@@ -376,7 +453,7 @@ async function atualizarCacheGrupos(inst: InstanciaWa, forcar = false): Promise<
   const sockAtual = inst.sock;
   inst.buscandoGrupos = (async () => {
     try {
-      const mapa = await sockAtual.groupFetchAllParticipating();
+      const [mapa, canais] = await Promise.all([sockAtual.groupFetchAllParticipating(), buscarCanais(inst, sockAtual)]);
       const meuNum = normalizarNumero(sockAtual.user?.id);
       const meuLid = normalizarNumero((sockAtual.user as { lid?: string } | undefined)?.lid);
 
@@ -415,6 +492,7 @@ async function atualizarCacheGrupos(inst: InstanciaWa, forcar = false): Promise<
             participantes: g.participants?.length ?? 0,
             espelhando: gruposEspelhados.has(g.id),
             souAdmin: Boolean(souAdmin),
+            soAdmin: Boolean(g.announce),
             instancia: inst.id,
             instancia_nome: inst.nome,
             numero: inst.numero,
@@ -422,7 +500,14 @@ async function atualizarCacheGrupos(inst: InstanciaWa, forcar = false): Promise<
         })
         .sort((a, b) => Number(b.souAdmin) - Number(a.souAdmin) || b.participantes - a.participantes);
 
+      grupos.unshift(...canais);
       inst.gruposCache = grupos;
+      inst.gruposPessoas = new Map(
+        Object.values(mapa).map((g) => [
+          g.id,
+          new Set((g.participants || []).flatMap((p) => [p.id, (p as { lid?: string }).lid, (p as { phoneNumber?: string }).phoneNumber].map(normalizarNumero).filter(Boolean))),
+        ])
+      );
       inst.gruposCacheEm = Date.now();
       return grupos;
     } catch {
@@ -437,6 +522,41 @@ async function atualizarCacheGrupos(inst: InstanciaWa, forcar = false): Promise<
 
 function agora() {
   return new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+}
+
+/**
+ * Historico de quedas em dados/whatsapp-quedas.log (so data, numero da conexao e motivo; nada de
+ * mensagem ou sessao). Quando o WhatsApp cair de novo, o motivo exato fica registrado aqui.
+ */
+const LOG_QUEDAS = path.join(dirDados(), "whatsapp-quedas.log");
+function registrar(inst: InstanciaWa | null, texto: string) {
+  const linha = `[whatsapp${inst ? `:${inst.id}` : ""}] ${agora()} ${texto}`;
+  console.log(linha);
+  try {
+    if (fsSync.existsSync(LOG_QUEDAS) && fsSync.statSync(LOG_QUEDAS).size > 512 * 1024) {
+      const resto = fsSync.readFileSync(LOG_QUEDAS, "utf8").slice(-256 * 1024);
+      fsSync.writeFileSync(LOG_QUEDAS, resto.slice(resto.indexOf("\n") + 1), { mode: 0o600 });
+    }
+    fsSync.appendFileSync(LOG_QUEDAS, linha + "\n", { mode: 0o600 });
+  } catch {
+    /* sem log em disco o servico segue igual */
+  }
+}
+
+/**
+ * Versao do WhatsApp Web: busca uma vez (com prazo) e reaproveita. Antes ia no GitHub a cada
+ * reconexao, sem prazo; com a rede ruim a reconexao ficava parada esperando.
+ */
+let versaoWa: [number, number, number] | undefined;
+let versaoWaEm = 0;
+async function versaoWhatsApp() {
+  if (versaoWa && Date.now() - versaoWaEm < 6 * 60 * 60_000) return versaoWa;
+  const r = await comPrazo(fetchLatestBaileysVersion(), 8_000, "versao").catch(() => null);
+  if (r?.version) {
+    versaoWa = r.version as [number, number, number];
+    versaoWaEm = Date.now();
+  }
+  return versaoWa;
 }
 
 const MOTIVOS: Record<number, string> = {
@@ -455,12 +575,13 @@ const MOTIVOS: Record<number, string> = {
 function agendarReconexao(inst: InstanciaWa, motivo: string, esperaMinMs = 0) {
   if (inst.reconexao) clearTimeout(inst.reconexao);
   inst.tentativas++;
+  inst.reconectandoDesde ||= Date.now();
   const espera = Math.max(esperaMinMs, Math.min(60_000, 2_000 * 2 ** Math.min(inst.tentativas - 1, 5)));
-  console.log(`[whatsapp:${inst.id}] ${agora()} caiu: ${motivo}. Reconectando em ${Math.round(espera / 1000)}s (tentativa ${inst.tentativas}).`);
+  registrar(inst, `caiu: ${motivo}. Reconectando em ${Math.round(espera / 1000)}s (tentativa ${inst.tentativas}).`);
   inst.reconexao = setTimeout(() => {
     inst.reconexao = null;
     conectarInstancia(inst.id).catch((e) => {
-      console.log(`[whatsapp:${inst.id}] falha ao reconectar: ${e instanceof Error ? e.message : e}`);
+      registrar(inst, `falha ao reconectar: ${e instanceof Error ? e.message : e}`);
       agendarReconexao(inst, "falha ao abrir a conexao");
     });
   }, espera);
@@ -487,7 +608,7 @@ function vigiar(inst: InstanciaWa, s: WASocket) {
     ultimoTique = t;
     // O relogio pulou: o computador dormiu. A conexao antiga quase nunca sobrevive.
     if (pulo > 90_000) {
-      console.log(`[whatsapp:${inst.id}] ${agora()} o computador ficou parado ${Math.round(pulo / 60_000)} min; renovando a conexao.`);
+      registrar(inst, `o computador ficou parado ${Math.round(pulo / 60_000)} min; renovando a conexao.`);
       s.end(new Error("computador dormiu")).catch(() => {});
       return;
     }
@@ -500,7 +621,7 @@ function vigiar(inst: InstanciaWa, s: WASocket) {
     } catch {
       falhas++;
       if (falhas >= 2 && inst.sock === s) {
-        console.log(`[whatsapp:${inst.id}] ${agora()} o WhatsApp parou de responder; renovando a conexao.`);
+        registrar(inst, "o WhatsApp parou de responder; renovando a conexao.");
         s.end(new Error("sem resposta do WhatsApp")).catch(() => {});
       }
     } finally {
@@ -537,8 +658,9 @@ async function conectarInstancia(id = "principal", nome?: string) {
   inst.iniciando = true;
   try {
     await fs.mkdir(inst.sessaoDir, { recursive: true });
+    await fs.chmod(inst.sessaoDir, 0o700).catch(() => {});
     const { state, saveCreds } = await useMultiFileAuthState(inst.sessaoDir);
-    const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+    const version = await versaoWhatsApp();
 
     const s = makeWASocket({
       ...(version ? { version } : {}),
@@ -550,6 +672,7 @@ async function conectarInstancia(id = "principal", nome?: string) {
     });
     inst.sock = s;
     inst.estado = "reconectando";
+    inst.reconectandoDesde ||= Date.now();
 
     s.ev.on("creds.update", saveCreds);
 
@@ -561,9 +684,11 @@ async function conectarInstancia(id = "principal", nome?: string) {
       }
       if (u.connection === "open") {
         inst.estado = "conectado";
-        if (inst.tentativas > 0) console.log(`[whatsapp:${inst.id}] ${agora()} voltou depois de ${inst.tentativas} tentativa(s).`);
+        if (inst.tentativas > 0) registrar(inst, `voltou depois de ${inst.tentativas} tentativa(s).`);
         inst.tentativas = 0;
         inst.sessaoRuim = 0;
+        inst.saidas = 0;
+        inst.reconectandoDesde = 0;
         inst.ultimaQueda = "";
         vigiar(inst, s);
         inst.qrDataUrl = null;
@@ -581,10 +706,14 @@ async function conectarInstancia(id = "principal", nome?: string) {
         inst.ultimaQueda = `${agora()}: ${motivo}`;
         if (inst.vigia) clearInterval(inst.vigia);
         inst.vigia = null;
-        // Sessao ruim costuma ser passageira: so apaga (e pede QR) se repetir varias vezes seguidas
+        // "Sessao com erro" (500) e o codigo que a biblioteca da para QUALQUER erro desconhecido do
+        // servidor do WhatsApp: nunca apaga a sessao por isso, so reconecta. Apagar exigia ler o QR
+        // de novo e era o "desconectou sozinho depois de horas".
         if (code === DisconnectReason.badSession) inst.sessaoRuim++;
-        if (code === DisconnectReason.loggedOut || inst.sessaoRuim >= 5) {
-          console.log(`[whatsapp:${inst.id}] ${agora()} ${motivo}: sessao apagada, leia o QR de novo em Conexoes.`);
+        // Saiu pelo celular: confirma com mais uma tentativa antes de apagar (o 401 as vezes e passageiro)
+        if (code === DisconnectReason.loggedOut) inst.saidas++;
+        if (code === DisconnectReason.loggedOut && inst.saidas >= 2) {
+          registrar(inst, `${motivo}: sessao apagada, leia o QR de novo em Conexoes.`);
           await fs.rm(inst.sessaoDir, { recursive: true, force: true });
           inst.estado = "desconectado";
           inst.qrDataUrl = null;
@@ -592,6 +721,8 @@ async function conectarInstancia(id = "principal", nome?: string) {
           inst.gruposCache = [];
           inst.tentativas = 0;
           inst.sessaoRuim = 0;
+          inst.saidas = 0;
+          inst.reconectandoDesde = 0;
           return;
         }
         inst.estado = "reconectando";
@@ -601,14 +732,19 @@ async function conectarInstancia(id = "principal", nome?: string) {
           if (code === DisconnectReason.restartRequired) {
             inst.tentativas = 0;
             setTimeout(() => conectarInstancia(inst.id).catch(() => agendarReconexao(inst, "falha ao reiniciar")), 500);
+          } else if (code === DisconnectReason.loggedOut) {
+            agendarReconexao(inst, `${motivo} (conferindo antes de apagar a sessao)`, 10_000);
           } else {
             agendarReconexao(inst, motivo, code === DisconnectReason.connectionReplaced ? 5 * 60_000 : 0);
           }
         } else {
           inst.estado = "desconectado";
+          inst.reconectandoDesde = 0;
         }
       }
     });
+
+    privado.ligar(inst, s);
 
     // Entrou/saiu do grupo: avisa o painel pra ele contar (so dai pra frente, sem historico).
     s.ev.on("group-participants.update", async (u) => {
@@ -659,19 +795,16 @@ async function conectarInstancia(id = "principal", nome?: string) {
         const texto = extrairTextoMsg(msg as { message?: Record<string, unknown> | null });
         if (!texto) continue;
 
+        if (isJidNewsletter(jid)) continue;
         if (!isJidGroup(jid)) {
           if (type !== "notify" || msg.key.fromMe) continue;
-
-          const linkMsg = texto.match(/https?:\/\/\S+/i)?.[0];
-          if (linkMsg) {
-            tentarResponderLinkAfiliado(inst, jid, linkMsg).catch(() => {});
-          }
-
-          if (/(?:quero|procurando|me\s*avisa|avisa\s*quando|alerta\s*de|buscando)/i.test(texto)) {
-            const telefone = normalizarNumero(jid);
+          if (/(?:quero|procur|me\s*avisa|avisa\s*quando|alerta\s*de|buscando|at[eé]\s*(?:r\$\s*)?\d|^\s*(?:parar?|pare|sair|cancelar?)[\s.!]*$)/i.test(texto)) {
+            // Conversa que chega pelo codigo interno do WhatsApp: sem isso o codigo virava "telefone" do pedido
+            const telefone = await telefoneDa(s, msg);
             if (telefone) {
               fetch(`${APP_URL}/api/crm/auto`, {
                 method: "POST",
+                signal: AbortSignal.timeout(30_000),
                 headers: CABECALHOS_PAINEL,
                 body: JSON.stringify({
                   telefone,
@@ -715,36 +848,53 @@ function resumirInstancia(i: InstanciaWa) {
 }
 
 /** Envio com prazo: se o socket travou, derruba a conexao (o vigia reconecta) em vez de pendurar. */
-async function enviarComPrazo(inst: InstanciaWa, jid: string, conteudo: Parameters<WASocket["sendMessage"]>[1]) {
+async function enviarComPrazo(inst: Pick<InstanciaWa, "id" | "sock">, jid: string, conteudo: Parameters<WASocket["sendMessage"]>[1], extras: MiscMessageGenerationOptions = {}) {
   const s = inst.sock;
-  if (!s) throw new Error("O WhatsApp esta reconectando. Tente de novo em instantes.");
+  if (!s) throw new Error("O WhatsApp está reconectando. Tente de novo em instantes.");
+  if ("image" in conteudo && Buffer.isBuffer(conteudo.image)) conteudo = { ...conteudo, ...(await comPrevia(conteudo.image)) };
+  // Guardado antes de sair: a copia da propria mensagem pode voltar antes da resposta do envio
+  const messageId = generateMessageIDV2(s.user?.id);
+  lembrarId(enviadosIds, messageId);
   try {
-    return await comPrazo(s.sendMessage(jid, conteudo), 60_000, "O WhatsApp nao respondeu ao envio em 60s.");
+    return await comPrazo(s.sendMessage(jid, conteudo, { ...extras, messageId }), 60_000, "O WhatsApp nao respondeu ao envio em 60s.");
   } catch (e) {
     if (e instanceof Error && e.message.includes("60s") && inst.sock === s) {
-      console.log(`[whatsapp:${inst.id}] ${agora()} envio travou; renovando a conexao.`);
+      registrar(instancias.get(inst.id) ?? null, "envio travou; renovando a conexao.");
       s.end(new Error("envio travado")).catch(() => {});
     }
     throw e;
   }
 }
 
-/**
- * Cliente manda o link de um produto no privado -> respondemos so com o mesmo link,
- * trocado pela nossa tag de afiliado. Silencioso quando a loja nao e reconhecida,
- * nao e pagina de produto, ou a conversao falha por qualquer motivo.
- */
-async function tentarResponderLinkAfiliado(inst: InstanciaWa, jid: string, url: string) {
-  const r = await fetch(`${APP_URL}/api/interno/link-afiliado`, {
-    method: "POST",
-    headers: CABECALHOS_PAINEL,
-    body: JSON.stringify({ url }),
-  });
-  if (!r.ok) return;
-  const dados = (await r.json()) as { convertido?: boolean; urlAfiliado?: string };
-  if (!dados.convertido || !dados.urlAfiliado) return;
-  await enviarComPrazo(inst, jid, { text: dados.urlAfiliado });
+const privado = criarPrivado({
+  pasta: path.join(dirDados(), "conversas"),
+  ehNosso: (id) => enviadosIds.has(id),
+  mandar: enviarComPrazo,
+  avisar: async (corpo) => {
+    // Painel reiniciando: insiste por uns 15 s. Presenca atrasada nao serve, entao vai uma vez so
+    for (let i = 0; i < (corpo.evento === "presenca" ? 1 : 4); i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, 2_000 * 2 ** (i - 1)));
+      try {
+        const r = await fetch(`${APP_URL}/api/conversas/chegou`, { method: "POST", headers: CABECALHOS_PAINEL, body: JSON.stringify(corpo), signal: AbortSignal.timeout(20_000) });
+        if (r.status < 500) return (await r.json().catch(() => null)) as Record<string, unknown> | null;
+      } catch {
+        /* painel fora do ar */
+      }
+    }
+    return null;
+  },
+});
+
+/** O numero do grupo caiu: outro numero seu assume, mas so se ele esta nesse grupo e pode escrever nele. */
+function substitutaNoGrupo(jid: string, menos?: string): InstanciaWa | undefined {
+  if (!isJidGroup(jid) && !isJidNewsletter(jid)) return undefined;
+  return Array.from(instancias.values()).find(
+    (i) => i.id !== menos && i.sock && i.estado === "conectado" && i.gruposCache.some((g) => g.jid === jid && (g.souAdmin || !g.soAdmin))
+  );
 }
+
+/** Demorou para confirmar: pode ter saido, entao nao se manda de novo sem a foto. */
+const semConfirmar = (e: unknown) => e instanceof Error && e.message.includes("nao respondeu ao envio");
 
 function resolverInstanciaParaEnvio(idDesejado?: string): InstanciaWa | undefined {
   if (idDesejado && instancias.has(idDesejado)) {
@@ -821,8 +971,14 @@ async function baixarImagemSegura(url: string): Promise<Buffer | null> {
         continue;
       }
       if (!r.ok || !(r.headers.get("content-type") || "").startsWith("image/")) return null;
-      const buf = Buffer.from(await r.arrayBuffer());
-      return buf.length > 0 && buf.length <= 8 * 1024 * 1024 ? buf : null;
+      const pedacos: Uint8Array[] = [];
+      let tamanho = 0;
+      for await (const p of (r.body ?? []) as AsyncIterable<Uint8Array>) {
+        tamanho += p.length;
+        if (tamanho > 8 * 1024 * 1024) return null;
+        pedacos.push(p);
+      }
+      return tamanho ? Buffer.concat(pedacos) : null;
     } catch {
       return null;
     } finally {
@@ -932,6 +1088,22 @@ const server = http.createServer(async (req, res) => {
       return responder(res, 200, { grupos });
     }
 
+    // Lotacao de cada grupo e se a pessoa ja esta nele
+    if (req.method === "POST" && rota === "/vagas") {
+      const body = await lerJson(req);
+      const dela = [String(body.jid || ""), String(body.telefone || "")].map(normalizarNumero).filter(Boolean);
+      const ligadas = Array.from(instancias.values()).filter((i) => i.sock && i.estado === "conectado");
+      const listas = await Promise.all(
+        ligadas.map(async (i) =>
+          (await atualizarCacheGrupos(i)).map((g) => {
+            const pessoas = i.gruposPessoas.get(g.jid);
+            return { jid: g.jid, total: g.participantes, admin: g.souAdmin, dentro: dela.some((n) => Boolean(pessoas?.has(n))) };
+          })
+        )
+      );
+      return responder(res, 200, { grupos: listas.flat() });
+    }
+
     if (req.method === "GET" && rota === "/convite") {
       const jid = urlObj.searchParams.get("jid") || "";
       const instParam = urlObj.searchParams.get("instancia") || undefined;
@@ -983,13 +1155,14 @@ const server = http.createServer(async (req, res) => {
             ? instancias.get(instParam)
             : Array.from(instancias.values()).find((i) => i.estado === "reconectando");
         if (alvo?.estado === "reconectando" && (await esperarConexao(alvo, 25_000))) inst = resolverInstanciaParaEnvio(instParam);
+        inst ??= substitutaNoGrupo(String(body.destino || "").trim(), instParam);
       }
       if (!inst?.sock) {
         return responder(res, 503, {
           erro:
             instParam && instancias.has(instParam)
-              ? `O WhatsApp "${instancias.get(instParam)!.nome}" desse grupo esta desconectado. Reconecte em Conexoes.`
-              : "WhatsApp desconectado. Escaneie o QR Code em Conexoes.",
+              ? `O WhatsApp "${instancias.get(instParam)!.nome}" está desconectado. Ligue de novo em Números.`
+              : "WhatsApp desconectado. Leia o QR Code em Números.",
         });
       }
       const destinoRaw = String(body.destino || "").trim();
@@ -999,9 +1172,14 @@ const server = http.createServer(async (req, res) => {
       if (!destinoRaw || !texto) {
         return responder(res, 400, { erro: "Informe destino e texto." });
       }
-      const jid = destinoRaw.includes("@")
-        ? destinoRaw
-        : `${destinoRaw.replace(/\D/g, "")}@s.whatsapp.net`;
+      let jid = destinoRaw;
+      if (!destinoRaw.includes("@")) {
+        // Numero digitado: o WhatsApp diz qual vale (com ou sem o nono digito). Sem resposta, tenta como veio
+        const numero = destinoRaw.replace(/\D/g, "");
+        const achado = await acharJid(inst.sock, numero).catch(() => undefined);
+        if (achado === null) return responder(res, 422, { erro: "Esse número não tem WhatsApp." });
+        jid = achado || `${numero}@s.whatsapp.net`;
+      }
 
       let sent;
       if (imagemBase64) {
@@ -1009,7 +1187,8 @@ const server = http.createServer(async (req, res) => {
           const limpo = imagemBase64.replace(/^data:image\/\w+;base64,/, "");
           const buf = Buffer.from(limpo, "base64");
           sent = await enviarComPrazo(inst, jid, { image: buf, caption: texto });
-        } catch {
+        } catch (e) {
+          if (semConfirmar(e)) throw e;
           sent = await enviarComPrazo(inst, jid, { text: texto });
         }
       } else if (imagemUrl && /^https?:\/\//i.test(imagemUrl)) {
@@ -1018,18 +1197,25 @@ const server = http.createServer(async (req, res) => {
           sent = foto
             ? await enviarComPrazo(inst, jid, { image: foto, caption: texto })
             : await enviarComPrazo(inst, jid, { text: texto });
-        } catch {
+        } catch (e) {
+          if (semConfirmar(e)) throw e;
           sent = await enviarComPrazo(inst, jid, { text: texto });
         }
       } else {
         sent = await enviarComPrazo(inst, jid, { text: texto });
       }
-      if (sent?.key?.id) lembrarId(enviadosIds, sent.key.id);
       return responder(res, 200, { ok: true, id: sent?.key?.id || null, instancia: inst.id });
+    }
+
+    if (req.method === "POST") {
+      const body = await lerJson(req);
+      const feito = await privado.atender(rota, resolverInstanciaParaEnvio(String(body.instancia || "").trim() || undefined), body);
+      if (feito) return responder(res, 200, feito);
     }
 
     responder(res, 404, { erro: "Rota nao encontrada." });
   } catch (err) {
+    if (err instanceof Recusado) return responder(res, err.status, { erro: err.message });
     responder(res, 500, { erro: err instanceof Error ? err.message : "Erro interno" });
   }
 });
@@ -1037,11 +1223,43 @@ const server = http.createServer(async (req, res) => {
 // A biblioteca do WhatsApp as vezes solta um erro fora de qualquer try (ex.: consulta que estava
 // no ar quando a conexao caiu). Sem isso o Node derruba o servico inteiro e o WhatsApp "cai".
 process.on("unhandledRejection", (e) => {
-  console.log(`[whatsapp] ${agora()} erro solto ignorado: ${e instanceof Error ? e.message : String(e)}`);
+  registrar(null, `erro solto ignorado: ${e instanceof Error ? e.message : String(e)}`);
 });
 process.on("uncaughtException", (e) => {
-  console.log(`[whatsapp] ${agora()} erro inesperado ignorado: ${e instanceof Error ? e.stack || e.message : String(e)}`);
+  registrar(null, `erro inesperado ignorado: ${e instanceof Error ? e.stack || e.message : String(e)}`);
 });
+
+/**
+ * Supervisor (a cada 1 min): nenhuma conexao com sessao salva fica parada. Pega o que a
+ * reconexao normal nao pega: socket que fechou sem avisar e tentativa que travou no meio.
+ */
+setInterval(() => {
+  for (const inst of instancias.values()) {
+    if (inst.iniciando || inst.reconexao || inst.estado === "aguardando_qr") continue;
+    if (!fsSync.existsSync(path.join(inst.sessaoDir, "creds.json"))) continue;
+    const s = inst.sock;
+    const ws = (s as unknown as { ws?: { isClosed?: boolean } } | null)?.ws;
+    if (inst.estado === "conectado" && s && ws?.isClosed) {
+      registrar(inst, "a conexao fechou sem avisar; renovando.");
+      s.end(new Error("socket fechado sem aviso")).catch(() => {});
+      continue;
+    }
+    if (inst.estado === "reconectando" && inst.reconectandoDesde && Date.now() - inst.reconectandoDesde > 2 * 60_000) {
+      registrar(inst, "reconexao travada ha mais de 2 min; tentando de novo.");
+      inst.reconectandoDesde = Date.now();
+      if (s) {
+        inst.sock = null;
+        s.end(new Error("reconexao travada")).catch(() => {});
+      }
+      agendarReconexao(inst, "reconexao travada");
+      continue;
+    }
+    // Ficou "desconectado" com a sessao salva (ex.: falha antes de abrir o socket): volta sozinho
+    if (inst.estado === "desconectado" && !s) {
+      agendarReconexao(inst, "sessao salva sem conexao");
+    }
+  }
+}, 60_000);
 
 carregarInstanciasSalvas();
 

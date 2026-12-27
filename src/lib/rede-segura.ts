@@ -88,8 +88,48 @@ export async function urlPublica(url: string): Promise<boolean> {
 
 export class EnderecoBloqueado extends Error {
   constructor(url: string) {
-    super(`Endereco local/privado bloqueado: ${url}`);
+    super(`Endereço local ou da rede interna bloqueado: ${url}`);
   }
+}
+
+/** O nome do site nao abriu: quase sempre e a internet que caiu, e nao um endereco proibido. */
+export class SemInternet extends EnderecoBloqueado {
+  constructor(url: string) {
+    super(url);
+    this.message = `Sem internet, ou o site ${new URL(url).hostname} não existe.`;
+  }
+}
+export const ehSemInternet = (erro: string) => erro.startsWith("Sem internet");
+
+async function motivoDoBloqueio(url: string): Promise<EnderecoBloqueado> {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase();
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || !host.includes(".") || host.startsWith("[") || isIP(host) || host.endsWith(".localhost")) return new EnderecoBloqueado(url);
+    return await lookup(host).then(() => new EnderecoBloqueado(url), () => new SemInternet(url));
+  } catch {
+    return new EnderecoBloqueado(url);
+  }
+}
+
+/** Pagina ou foto maior que isso nao interessa: sem limite, um link qualquer enchia a memoria do painel. */
+const TAMANHO_MAXIMO = 25_000_000;
+
+function comLimite(res: Response): Response {
+  if (!res.body) return res;
+  let veio = 0;
+  const corpo = res.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(pedaco, saida) {
+        veio += pedaco.byteLength;
+        if (veio > TAMANHO_MAXIMO) saida.error(new Error("Resposta grande demais."));
+        else saida.enqueue(pedaco);
+      },
+    })
+  );
+  const nova = new Response(corpo, { status: res.status, statusText: res.statusText, headers: res.headers });
+  Object.defineProperty(nova, "url", { value: res.url });
+  return nova;
 }
 
 /**
@@ -102,12 +142,13 @@ export async function fetchSeguro(
   maxPulos = 5
 ): Promise<Response> {
   const seguir = (init.redirect ?? "follow") === "follow";
+  const signal = init.signal ?? AbortSignal.timeout(30_000);
   let atual = url;
   for (let pulo = 0; ; pulo++) {
-    if (!(await urlPublica(atual))) throw new EnderecoBloqueado(atual);
-    const res = await fetch(atual, { ...init, redirect: "manual" });
+    if (!(await urlPublica(atual))) throw await motivoDoBloqueio(atual);
+    const res = await fetch(atual, { ...init, signal, redirect: "manual" });
     const local = res.headers.get("location");
-    if (!seguir || res.status < 300 || res.status >= 400 || !local) return res;
+    if (!seguir || res.status < 300 || res.status >= 400 || !local) return comLimite(res);
     if (pulo >= maxPulos) throw new Error("Redirecionamentos demais.");
     await res.body?.cancel().catch(() => {});
     atual = new URL(local, atual).toString();
@@ -118,7 +159,8 @@ export async function fetchSeguro(
  * fetch para os endpoints de conexao (Evolution, Z-API, webhook). Por padrao so endereco publico;
  * quem roda a Evolution na propria rede libera com PEGA_PERMITIR_ENDPOINT_LOCAL=1 no .env.
  */
-export function fetchConexao(url: string, init: RequestInit = {}): Promise<Response> {
+export function fetchConexao(url: string, pedido: RequestInit = {}): Promise<Response> {
+  const init = { signal: AbortSignal.timeout(60_000), ...pedido };
   if (process.env.PEGA_PERMITIR_ENDPOINT_LOCAL === "1") return fetch(url, init);
   return fetchSeguro(url, init);
 }

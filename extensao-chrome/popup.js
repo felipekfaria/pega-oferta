@@ -2,10 +2,9 @@ let urlAtual = "";
 let imagemAtual = "";
 
 async function lerPagina() {
-  const saved = await chrome.storage.local.get(["servidor", "token", "moeda"]);
+  const saved = await chrome.storage.local.get(["servidor", "token"]);
   if (saved.servidor) document.getElementById("servidor").value = saved.servidor;
   if (saved.token) document.getElementById("token").value = saved.token;
-  document.getElementById("moeda").value = saved.moeda || "R$";
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
@@ -30,10 +29,7 @@ async function lerPagina() {
         "";
       let preco = metaPrice;
       if (!preco) {
-        // Amazon.com.br usa "R$"; Amazon.es/Portugal e as outras lojas da zona euro usam "€".
-        const m = document.body.innerText.match(/R\$\s*([\d.]+,\d{2})/) ||
-          document.body.innerText.match(/€\s*([\d.]+,\d{2})/) ||
-          document.body.innerText.match(/([\d.]+,\d{2})\s*€/);
+        const m = document.body.innerText.match(/R\$\s*([\d.]+,\d{2})/);
         if (m) preco = m[1];
       }
       return { titulo: ogTitle.trim(), imagem: ogImg, preco };
@@ -42,11 +38,10 @@ async function lerPagina() {
 
   if (result) {
     imagemAtual = result.imagem || "";
-    const moeda = document.getElementById("moeda").value || "R$";
     document.getElementById("titulo").value = result.titulo || "";
     document.getElementById("preco").value = result.preco || "";
     document.getElementById("tituloPreview").textContent = result.titulo || urlAtual;
-    document.getElementById("precoPreview").textContent = result.preco ? `${moeda} ${result.preco}` : "Preco nao detectado";
+    document.getElementById("precoPreview").textContent = result.preco ? `R$ ${result.preco}` : "Preco nao detectado";
     if (imagemAtual) document.getElementById("foto").src = imagemAtual;
   }
 }
@@ -67,10 +62,9 @@ async function enviar(disparar) {
   const status = document.getElementById("status");
   const servidor = document.getElementById("servidor").value.trim().replace(/\/+$/, "");
   const token = document.getElementById("token").value.trim();
-  const moeda = document.getElementById("moeda").value || "R$";
   // Precisa ser o primeiro passo do clique (o Chrome so mostra o pedido de permissao durante o clique)
   const permitido = await pedirPermissaoServidor(servidor);
-  await chrome.storage.local.set({ servidor, token, moeda });
+  await chrome.storage.local.set({ servidor, token });
   if (!permitido) {
     status.className = "status err";
     status.textContent = "Sem permissao para acessar esse servidor.";
@@ -78,7 +72,7 @@ async function enviar(disparar) {
   }
   if (!token) {
     status.className = "status err";
-    status.textContent = "Cole o token de API do painel (Conexoes > Gerar token).";
+    status.textContent = "Cole o token de API do painel (WhatsApp > Números).";
     return;
   }
 
@@ -87,7 +81,7 @@ async function enviar(disparar) {
   const cupom = document.getElementById("cupom").value.trim().toUpperCase();
 
   const partes = [titulo];
-  if (preco) partes.push(`Por ${moeda} ${preco}`);
+  if (preco) partes.push(`Por R$ ${preco}`);
   if (cupom) partes.push(`Cupom: ${cupom}`);
   partes.push(urlAtual);
 

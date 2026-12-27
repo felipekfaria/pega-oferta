@@ -1,5 +1,6 @@
 import { erroTagMercadoLivre, normalizarTagMercadoLivre } from "@/lib/afiliado";
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { getDb, type Marca } from "@/lib/db";
 
 export async function PATCH(
@@ -8,7 +9,7 @@ export async function PATCH(
 ) {
   const { id } = await context.params;
   const db = getDb();
-  const body = (await req.json()) as Partial<Marca>;
+  const body = await lerCorpo<Partial<Marca>>(req, "nome", "nichos", "palavras_bloqueadas", "amazon_tag", "shopee_id", "mercadolivre_tag", "aliexpress_id", "awin_id", "template_mensagem");
 
   const atual = db.prepare("SELECT * FROM marcas WHERE id = ?").get(id) as Marca | undefined;
   if (!atual) {

@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { getDbV4 } from "@/lib/db-v4";
-import { checarMonitor } from "@/lib/automacao";
+import { checarMonitor } from "@/lib/precos-vigiados";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { id?: string };
+  const body = await lerCorpo<{ id?: string }>(req, "id");
 
   if (body.id) {
     const res = await checarMonitor(body.id);

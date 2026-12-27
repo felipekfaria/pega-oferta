@@ -18,6 +18,10 @@ declare global {
   }
 }
 
+// Tela publica de entrada em campanha (Meta Ads): mostra o pixel e um botao, e so entao
+// resolve o grupo certo via cascata (ver /api/entrar/[slug] e [slug]/ir, que reusam a mesma
+// logica de escolha de grupo do redirect direto em /entrar/[slug] sem tela — ver route.ts
+// removido deste path; links antigos sem tela hoje passam por aqui tambem).
 export default function EntrarPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
   const [info, setInfo] = useState<InfoCampanha | null>(null);

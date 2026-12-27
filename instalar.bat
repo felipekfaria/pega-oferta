@@ -7,7 +7,7 @@ echo.
 echo  =========================================================
 echo     PEGA-OFERTA  ^|  Ofertas no Piloto Automatico
 echo     Projeto aberto (MIT) - Gratis para sempre
-echo     Pedagio: seguir @mongarde_ e @joaoedicao no X
+echo     Pedagio: seguir @mongarde no X
 echo  =========================================================
 echo.
 
@@ -32,7 +32,7 @@ if %NODE_MAJOR% LSS 22 (
   exit /b 1
 )
 
-echo  [1/3] Instalando dependencias do painel...
+echo  [1/4] Instalando dependencias do painel...
 call npm install
 if %errorlevel% neq 0 (
   color 0C
@@ -42,13 +42,23 @@ if %errorlevel% neq 0 (
 )
 
 echo.
-echo  [2/3] Instalando motor do WhatsApp (Multi-Instancia QR)...
+echo  [2/4] Instalando motor do WhatsApp (Multi-Instancia QR)...
 pushd servicos\whatsapp
 call npm install
 popd
 
 echo.
-echo  [3/3] Subindo Pega Oferta (Painel + WhatsApp + Coletor 20s)...
+echo  [3/4] Preparando o painel (um ou dois minutos, so na primeira vez)...
+call npm run build
+if %errorlevel% neq 0 (
+  color 0C
+  echo  [ERRO] Falha ao preparar o painel.
+  pause
+  exit /b 1
+)
+
+echo.
+echo  [4/4] Subindo Pega Oferta (Painel + WhatsApp)...
 echo  Abrindo http://localhost:3000/instalar no navegador...
 echo.
 start "" cmd /c "timeout /t 4 /nobreak >nul && start http://localhost:3000/instalar"

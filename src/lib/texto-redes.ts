@@ -1,8 +1,6 @@
 /**
- * Texto da oferta para cada rede do Buffer. Sem dependencias para poder ser testado
- * direto (tests/texto-redes.test.mjs).
+ * Texto da oferta para cada rede do Buffer. Sem dependencias.
  */
-import { formatarPreco } from "./moeda.ts";
 
 export interface OfertaTexto {
   titulo: string;
@@ -23,11 +21,15 @@ export function semMarcacao(texto: string): string {
     .join("");
 }
 
+function reais(v: number) {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v).replace(/ /g, " ");
+}
+
 /** Texto curto para redes com limite apertado. tamanhoLink: quanto o link conta (no X, sempre 23). */
 export function textoCurto(oferta: OfertaTexto, limite: number, tamanhoLink: number): string {
   const cupom = oferta.cupom ? ` · cupom ${oferta.cupom}` : "";
   const desconto = oferta.desconto_pct ? ` (-${oferta.desconto_pct}%)` : "";
-  const resto = `\n💰 ${formatarPreco(oferta.preco)}${desconto}${cupom}\n🛒 `;
+  const resto = `\n💰 ${reais(oferta.preco)}${desconto}${cupom}\n🛒 `;
   // "🔥 " + titulo + resto + link; emoji conta 2 em algumas redes, entao sobra folga
   const espacoTitulo = limite - tamanhoLink - [...resto].length - 6;
   const titulo =

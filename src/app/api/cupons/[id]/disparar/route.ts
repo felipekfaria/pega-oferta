@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { getConfigOperacao } from "@/lib/db";
 import { getDbV3, type Cupom } from "@/lib/db-v3";
 import { lerPadraoCupom, resolverLinksLojasComAfiliado } from "@/lib/cupom-padrao-server";
@@ -33,15 +34,15 @@ export async function POST(
     return NextResponse.json({ erro: "Cupom nao encontrado." }, { status: 404 });
   }
 
-  const body = (await req.json().catch(() => ({}))) as {
+  const body = await lerCorpo<{
     destinos?: string[];
     imagem_base64?: string;
     mensagem_custom?: string;
     link_cupom?: string;
-  };
+  }>(req, "imagem_base64", "mensagem_custom", "link_cupom");
 
   const destinos = Array.from(
-    new Set((body.destinos || []).map((d) => d.trim()).filter(Boolean))
+    new Set((Array.isArray(body.destinos) ? body.destinos : []).map((d) => String(d).trim()).filter(Boolean))
   );
   if (destinos.length === 0) {
     return NextResponse.json(
@@ -108,6 +109,7 @@ export async function POST(
 
     try {
       const res = await fetch(`${WA_URL}/enviar`, {
+        signal: AbortSignal.timeout(100_000),
         method: "POST",
         headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
         body: JSON.stringify({

@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { getDbV3, type Cupom } from "@/lib/db-v3";
 import { pareceCodigoCupom } from "@/lib/parser";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as {
+  const body = await lerCorpo<{
     texto?: string;
     status?: "acabando" | "expirado";
     loja?: string;
     codigo?: string;
-  };
+  }>(req, "texto", "status", "loja", "codigo");
 
   const status = body.status === "expirado" ? "expirado" : "acabando";
   const texto = (body.texto || "").trim();

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { cabecalhosWhatsapp } from "@/lib/segredo-interno";
 import { emModoTeste, MSG_MODO_TESTE } from "@/lib/disparador";
 
@@ -20,6 +21,7 @@ export async function GET(req: Request) {
       const qs = new URLSearchParams({ jid: conviteJid });
       if (instancia) qs.set("instancia", instancia);
       const res = await fetch(`${WA_URL}/convite?${qs.toString()}`, {
+        signal: AbortSignal.timeout(30_000),
         headers: headers(),
       });
       const data = await res.json().catch(() => ({}));
@@ -64,7 +66,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as {
+  const body = await lerCorpo<{
     acao?: "conectar" | "desconectar" | "espelho" | "enviar";
     instancia?: string;
     nova?: boolean;
@@ -73,7 +75,7 @@ export async function POST(req: Request) {
     destino?: string;
     texto?: string;
     imagem_url?: string;
-  };
+  }>(req, "acao", "instancia", "nome", "destino", "texto", "imagem_url");
   const acao = body.acao || "conectar";
   if (!ACOES.has(acao)) {
     return NextResponse.json({ erro: "Acao invalida." }, { status: 400 });
@@ -85,6 +87,7 @@ export async function POST(req: Request) {
 
   try {
     const res = await fetch(`${WA_URL}/${acao}`, {
+      signal: AbortSignal.timeout(100_000),
       method: "POST",
       headers: headers(),
       body: JSON.stringify(body),

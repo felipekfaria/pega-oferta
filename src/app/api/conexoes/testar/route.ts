@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { EnderecoBloqueado, fetchConexao } from "@/lib/rede-segura";
 import { getDb, type Conexao } from "@/lib/db";
 
 export async function POST(req: Request) {
   const db = getDb();
-  const body = (await req.json()) as { id?: string };
+  const body = await lerCorpo<{ id?: string }>(req, "id");
   if (!body.id) {
     return NextResponse.json({ erro: "ID da conexao obrigatorio." }, { status: 400 });
   }
@@ -17,23 +18,6 @@ export async function POST(req: Request) {
   }
 
   try {
-    if (cnx.tipo === "telegram") {
-      if (!cnx.token) {
-        return NextResponse.json({ ok: false, detalhe: "Cole o token do @BotFather primeiro." });
-      }
-      const res = await fetch(`https://api.telegram.org/bot${cnx.token}/getMe`);
-      const data = (await res.json()) as { ok?: boolean; result?: { username?: string }; description?: string };
-      const ok = Boolean(res.ok && data.ok);
-      const status = ok ? "conectada" : "erro";
-      db.prepare("UPDATE conexoes SET ultimo_status = ? WHERE id = ?").run(status, cnx.id);
-      return NextResponse.json({
-        ok,
-        detalhe: ok
-          ? `Bot @${data.result?.username || "ok"} autenticado com sucesso.`
-          : data.description || "Token invalido.",
-      });
-    }
-
     if (cnx.tipo === "whatsapp_evolution") {
       if (!cnx.endpoint || !cnx.instancia || !cnx.token) {
         return NextResponse.json({ ok: false, detalhe: "Preencha URL, instancia e apikey." });

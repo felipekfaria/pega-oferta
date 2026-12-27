@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Download, X } from "lucide-react";
-import { formatarPreco } from "@/lib/moeda";
 
 interface OfertaCard {
   id: string;
@@ -24,7 +23,7 @@ const NOMES_LOJAS: Record<string, string> = {
 };
 
 function brl(v: number) {
-  return formatarPreco(v);
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
 }
 
 function quebrarLinhas(ctx: CanvasRenderingContext2D, texto: string, maxWidth: number): string[] {
@@ -258,32 +257,32 @@ export function GeradorCardModal({
             <h2 className="mt-2 font-display text-2xl font-bold text-tinta">
               Criativo pronto sem abrir o Canva.
             </h2>
-            <p className="mt-1 text-sm text-tinta-2">
+            <p className="mt-1 text-[15px] text-tinta-2">
               Exporta em 1080×1920px com sua logo e seu @ configurados em Marcas e Tags.
             </p>
 
             <div className="mt-5 space-y-4">
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-tinta-3">
+                <label className="mb-1 block text-[13px] font-semibold uppercase tracking-wider text-tinta-3">
                   Seu @ no card
                 </label>
                 <input
                   type="text"
                   value={arroba}
                   onChange={(e) => setArroba(e.target.value)}
-                  className="campo font-mono text-sm"
+                  className="campo font-mono text-[15px]"
                 />
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-tinta-3">
+                <label className="mb-1.5 block text-[13px] font-semibold uppercase tracking-wider text-tinta-3">
                   Tema do card
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setEscuro(true)}
-                    className={`h-10 rounded-[10px] border text-xs font-semibold ${
+                    className={`h-10 rounded-[10px] border text-[13px] font-semibold ${
                       escuro
                         ? "border-acao bg-acao text-acao-texto"
                         : "border-linha bg-superficie text-tinta-2"
@@ -294,7 +293,7 @@ export function GeradorCardModal({
                   <button
                     type="button"
                     onClick={() => setEscuro(false)}
-                    className={`h-10 rounded-[10px] border text-xs font-semibold ${
+                    className={`h-10 rounded-[10px] border text-[13px] font-semibold ${
                       !escuro
                         ? "border-acao bg-acao text-acao-texto"
                         : "border-linha bg-superficie text-tinta-2"
@@ -310,7 +309,7 @@ export function GeradorCardModal({
           <button
             type="button"
             onClick={baixarPng}
-            className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-acao px-4 text-sm font-semibold text-acao-texto hover:bg-acao-forte"
+            className="btn-primario mt-6 w-full"
           >
             <Download className="h-4 w-4" />
             <span>Baixar PNG 9:16 (1080×1920)</span>

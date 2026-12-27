@@ -1,5 +1,6 @@
 import { erroTagMercadoLivre, normalizarTagMercadoLivre } from "@/lib/afiliado";
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { getDb, gerarId, type Marca } from "@/lib/db";
 
 export async function GET() {
@@ -12,7 +13,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const db = getDb();
-  const body = (await req.json()) as Partial<Marca>;
+  const body = await lerCorpo<Partial<Marca>>(req, "nome", "nichos", "palavras_bloqueadas", "amazon_tag", "shopee_id", "mercadolivre_tag", "aliexpress_id", "awin_id", "template_mensagem");
   if (!body.nome?.trim()) {
     return NextResponse.json({ erro: "Nome da marca obrigatorio." }, { status: 400 });
   }

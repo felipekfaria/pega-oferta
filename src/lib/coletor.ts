@@ -19,11 +19,12 @@ import {
 import { extrairCupom, extrairPrecos, limparTituloOferta, parsearTextoOferta } from "./parser";
 import { extrairMetadadosUrl, registrarCupomAutomatico } from "./scraper-og";
 import { registrarPrecoHistorico } from "./db-v3";
+import { anotarRepetida } from "./quebra";
 import { fetchSeguro } from "./rede-segura";
 import { consultaShopee, finalizarLinkAfiliado } from "./shopee-api";
-import { buscarItensMercadoLivre, type MLItemBusca } from "./mercadolivre-api";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
 import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram } from "./telegram-publico";
+import { buscarItensMercadoLivre, type MLItemBusca } from "./mercadolivre-api";
 
 export interface ResultadoColeta {
   fonte_id: string;
@@ -34,6 +35,15 @@ export interface ResultadoColeta {
   filtradas: number;
   cupons?: number;
   erro?: string;
+  /** O site pediu para parar (403 ou 429): ele inteiro descansa. */
+  bloqueou?: boolean;
+}
+
+/** Resposta que nao deu certo, dita para a pessoa. */
+function falhou(res: ResultadoColeta, site: string, http: number): ResultadoColeta {
+  res.bloqueou = http === 403 || http === 429;
+  res.erro = res.bloqueou ? `${site} barrou a leitura (erro ${http}).` : `${site} respondeu com erro ${http}.`;
+  return res;
 }
 
 function limparHtml(str: string): string {
@@ -106,27 +116,41 @@ function normalizarTituloDedup(titulo: string): string {
     .trim();
 }
 
+/** Caiu 10% ou mais desde a ultima vez, e ja faz mais de um dia: e oferta nova de novo. */
+function baixouDeNovo(id: string, preco: number): boolean {
+  const antes = getDb().prepare("SELECT preco, criado_em FROM ofertas WHERE id = ?").get(id) as { preco: number; criado_em: string };
+  return preco > 0 && antes.preco > 0 && preco <= antes.preco * 0.9 && Date.now() - Date.parse(antes.criado_em) > 86_400_000;
+}
+
+/** Ja tem essa oferta? A repetida nao entra, mas conta na Sala de quebra: quem mandou e por quanto. */
 export function jaExisteRecente(
   hashDedup: string,
   titulo?: string,
-  urlOriginal?: string
+  urlOriginal?: string,
+  veio?: { origem: string; preco: number; cupom?: string }
 ): boolean {
   if (hashesEmVoo.has(hashDedup)) return true;
+  const repetida = (id: string, mesmoProduto: boolean) => {
+    if (!veio) return true;
+    if (mesmoProduto && baixouDeNovo(id, veio.preco)) return false;
+    anotarRepetida(id, { ...veio, mesmoProduto });
+    return true;
+  };
 
   const db = getDb();
 
   // 1. Mesmo hash_dedup nunca duplica (evita reimportar itens antigos de RSS/Promobit)
   const porHash = db
-    .prepare("SELECT id FROM ofertas WHERE hash_dedup = ? LIMIT 1")
+    .prepare("SELECT id FROM ofertas WHERE hash_dedup = ? ORDER BY criado_em DESC LIMIT 1")
     .get(hashDedup) as { id: string } | undefined;
-  if (porHash) return true;
+  if (porHash) return repetida(porHash.id, true);
 
   // 2. Mesma URL original exata nunca duplica
   if (urlOriginal && urlOriginal.length > 15 && urlOriginal !== "https://www.promobit.com.br/") {
     const porUrl = db
-      .prepare("SELECT id FROM ofertas WHERE url_original = ? LIMIT 1")
+      .prepare("SELECT id FROM ofertas WHERE url_original = ? ORDER BY criado_em DESC LIMIT 1")
       .get(urlOriginal) as { id: string } | undefined;
-    if (porUrl) return true;
+    if (porUrl) return repetida(porUrl.id, true);
   }
 
   // 3. Mesmo titulo entre fontes diferentes dentro da janela de deduplicacao
@@ -142,11 +166,23 @@ export function jaExisteRecente(
       const porTitulo = db
         .prepare("SELECT id FROM ofertas WHERE LOWER(TRIM(titulo)) = ? AND criado_em >= ? LIMIT 1")
         .get(titulo.trim().toLowerCase(), limiteIso) as { id: string } | undefined;
-      if (porTitulo) return true;
+      if (porTitulo) return repetida(porTitulo.id, false);
     }
   }
 
   return false;
+}
+
+/** O agregador da um numero proprio a cada post. Aqui vale o produto: o mesmo item por outra fonte nao entra duas vezes. */
+function jaTemEsseProduto(urlLoja: string, titulo: string, veio: { origem: string; preco: number; cupom?: string }): boolean {
+  const { id } = (getDb()
+    .prepare("SELECT o.id FROM quebra q JOIN ofertas o ON o.id = q.oferta_id WHERE q.produto = ? ORDER BY o.criado_em DESC LIMIT 1")
+    .get(extrairHashDedup(urlLoja, titulo)) || {}) as { id?: string };
+  if (id && !baixouDeNovo(id, veio.preco)) {
+    anotarRepetida(id, { ...veio, mesmoProduto: true });
+    return true;
+  }
+  return id ? false : jaExisteRecente(extrairHashDedup(urlLoja, titulo), undefined, urlLoja, veio);
 }
 
 function reservarDedup(hashDedup: string, titulo?: string): () => void {
@@ -186,8 +222,8 @@ interface PromobitCoupon {
 
 // ---------- Link real da loja (agregadores escondem atras de redirecionamento) ----------
 
-const UA_NAVEGADOR =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
+/** O painel diz quem e. O Promobit barrava (403) quando ele se passava por Chrome. */
+const QUEM_SOU = "Mozilla/5.0 (compatible; pega-oferta)";
 
 function hostDe(url: string): string {
   try {
@@ -204,36 +240,32 @@ async function seguirAteALoja(url: string): Promise<string> {
 }
 
 // O Promobit bloqueia (HTTP 429) quem abre muitos links seguidos: uma consulta por vez,
-// com pausa curta; se ele bloquear, espera antes de tentar de novo.
-const PAUSA_ENTRE_LINKS_MS = 1200;
-const DESCANSO_SE_BLOQUEAR_MS = 15 * 60_000;
-let promobitBloqueadoAte = 0;
+// com pausa curta. Se ele bloquear, a coleta para e o site descansa (ver coleta.ts).
+const PAUSA_ENTRE_LINKS_MS = 3000;
+/** Links abertos por leitura. O que sobrar entra na proxima. */
+const LINKS_POR_LEITURA = 8;
 let filaLinksPromobit: Promise<unknown> = Promise.resolve();
 
-export const PROMOBIT_BLOQUEADO = "bloqueado" as const;
+const PROMOBIT_BLOQUEADO = "bloqueado" as const;
 /** Ofertas que ja sabemos que nao tem link de loja (ex.: vitrine do ML): nao consulta de novo. */
 const promobitSemLinkDeLoja = new Set<number>();
 
 /** Le o destino real da oferta no Promobit (/Redirect/to/<id>/). */
 async function destinoDaOfertaPromobit(offerId: number): Promise<string | null | typeof PROMOBIT_BLOQUEADO> {
   const vez = filaLinksPromobit.then(async () => {
-    if (Date.now() < promobitBloqueadoAte) return PROMOBIT_BLOQUEADO;
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
       const res = await fetchSeguro(`https://www.promobit.com.br/Redirect/to/${offerId}/`, {
         signal: controller.signal,
-        headers: { "User-Agent": UA_NAVEGADOR, "Accept-Language": "pt-BR,pt;q=0.9" },
+        headers: { "User-Agent": QUEM_SOU, "Accept-Language": "pt-BR,pt;q=0.9" },
       });
       clearTimeout(timer);
-      if (res.status === 429 || res.status === 403) {
-        promobitBloqueadoAte = Date.now() + DESCANSO_SE_BLOQUEAR_MS;
-        return PROMOBIT_BLOQUEADO;
-      }
+      if (res.status === 429 || res.status === 403) return PROMOBIT_BLOQUEADO;
       if (!res.ok) return null;
       const html = await res.text();
       const destino =
-        html.match(/\bl\s*=\s*'(https?:\/\/[^']+)'/)?.[1] ||
+        html.match(/\bl\s*=\s*["'](https?:\/\/[^"']+)["']/)?.[1] ||
         html.match(/<a href="(https?:\/\/[^"]+)"[^>]*>\s*clique aqui/i)?.[1] ||
         null;
       return destino ? destino.replace(/&amp;/g, "&") : null;
@@ -264,7 +296,7 @@ const PARADAS_TITULO = new Set([
 function palavrasChave(texto: string): Set<string> {
   const normalizado = texto
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, " ");
   return new Set(
@@ -288,6 +320,8 @@ function numerosRelevantes(texto: string): Set<string> {
  * provavelmente nao e desse produto. So roda pro Mercado Livre, onde o slug existe e e confiavel
  * (Amazon usa ASIN, Shopee/AliExpress nao tem slug no link). Nao bloqueia a oferta (o sinal pode
  * ser falso positivo, ex.: atributo que so aparece no titulo): so marca como suspeita, pra revisar.
+ * Problema diferente do tituloConfere/tituloBaguncado de lib/ia/titulo.ts (aqueles validam se a IA
+ * reescreveu o titulo sem inventar nada; este compara titulo x link, antes de qualquer IA tocar nele).
  */
 function extrairSlugML(urlLoja: string): string | null {
   // Anuncio normal: produto.mercadolivre.com.br/MLB-123456-slug-do-produto-_JM
@@ -364,23 +398,19 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
     const response = await fetchSeguro(fonte.url || "https://www.promobit.com.br/", {
       signal: controller.signal,
       headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        "User-Agent": QUEM_SOU,
         Accept: "text/html,application/xhtml+xml",
         "Accept-Language": "pt-BR,pt;q=0.9",
       },
     });
     clearTimeout(timer);
 
-    if (!response.ok) {
-      res.erro = `Promobit retornou HTTP ${response.status}.`;
-      return res;
-    }
+    if (!response.ok) return falhou(res, "O Promobit", response.status);
 
     const html = await response.text();
     const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
     if (!match?.[1]) {
-      res.erro = "Estrutura de dados do Promobit nao encontrada.";
+      res.erro = "O Promobit mudou a página e não consegui ler.";
       return res;
     }
 
@@ -389,7 +419,8 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         pageProps?: {
           serverOffers?: { offers?: PromobitOffer[] };
           serverFeaturedOffers?: PromobitOffer[];
-          serverCoupons?: PromobitCoupon[];
+          /** A lista solta, ou dentro de um objeto na Central de Cupons. */
+          serverCoupons?: PromobitCoupon[] | { coupons?: PromobitCoupon[] };
           coupons?: PromobitCoupon[];
           initialCoupons?: PromobitCoupon[];
         };
@@ -398,7 +429,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
 
     const pp = json.props?.pageProps || {};
     const cuponsPromobit: PromobitCoupon[] = [
-      ...(pp.serverCoupons || []),
+      ...(Array.isArray(pp.serverCoupons) ? pp.serverCoupons : pp.serverCoupons?.coupons || []),
       ...(pp.coupons || []),
       ...(pp.initialCoupons || []),
     ];
@@ -427,7 +458,9 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL, ?)
     `);
 
+    let abertos = 0;
     for (const o of lista) {
+      if (abertos >= LINKS_POR_LEITURA) break;
       const titulo = limparTituloOferta(o.offerTitle || "").slice(0, 140);
       const preco = Number(o.offerPrice) || 0;
       const oldRaw = Number(o.offerOldPrice) || 0;
@@ -449,25 +482,24 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         : "https://www.promobit.com.br/";
       const hashDedup = `promobit:${o.offerId}`;
 
-      if (jaExisteRecente(hashDedup, titulo, urlOriginal)) {
+      const veio = { origem: fonte.nome, preco, cupom: (o.offerCoupon || "").trim().toUpperCase() };
+      if (jaExisteRecente(hashDedup, titulo, urlOriginal, veio)) {
         res.duplicadas++;
         continue;
       }
       const liberarPromobit = reservarDedup(hashDedup, titulo);
 
       // Link da loja de verdade (nunca a pagina do Promobit)
-      if (
-        !o.offerId ||
-        promobitSemLinkDeLoja.has(o.offerId) ||
-        /(^|\.)promobit\.com\.br$/i.test(o.storeDomain || "")
-      ) {
+      // Loja que nao paga comissao aqui: nem abre o link
+      if (!o.offerId || promobitSemLinkDeLoja.has(o.offerId) || (o.storeDomain && !ehLojaOficial(detectarLoja(`https://${o.storeDomain}`)))) {
         res.filtradas++;
         if (typeof liberarPromobit === "function") liberarPromobit();
         continue;
       }
-      const destino = o.offerId ? await destinoDaOfertaPromobit(o.offerId) : null;
+      abertos++;
+      const destino = await destinoDaOfertaPromobit(o.offerId);
       if (destino === PROMOBIT_BLOQUEADO) {
-        res.erro = "Promobit limitou os acessos. As ofertas que faltaram entram na proxima coleta.";
+        falhou(res, "O Promobit", 403);
         if (typeof liberarPromobit === "function") liberarPromobit();
         break;
       }
@@ -478,8 +510,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         if (typeof liberarPromobit === "function") liberarPromobit();
         continue;
       }
-      const mesmaUrl = db.prepare("SELECT 1 FROM ofertas WHERE url_original = ? LIMIT 1").get(link.urlLoja);
-      if (mesmaUrl) {
+      if (jaTemEsseProduto(link.urlLoja, titulo, veio)) {
         res.duplicadas++;
         if (typeof liberarPromobit === "function") liberarPromobit();
         continue;
@@ -522,7 +553,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         registrarCupomAutomatico(cupom, lojaFinal, titulo);
         res.cupons = (res.cupons || 0) + 1;
       }
-      if (preco > 0) registrarPrecoHistorico(hashDedup, preco);
+      if (preco > 0) registrarPrecoHistorico(extrairHashDedup(link.urlLoja, titulo), preco);
       res.novas++;
       if (typeof liberarPromobit === 'function') liberarPromobit();
     }
@@ -538,9 +569,6 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
       res.cupons = (res.cupons || 0) + 1;
     }
 
-    db.prepare(
-      "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
-    ).run(new Date().toISOString(), res.novas, fonte.id);
 
     return res;
   } catch (err) {
@@ -549,7 +577,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
   }
 }
 
-async function coletarAwinPromotions(fonte: Fonte, marca: Marca): Promise<ResultadoColeta> {
+async function coletarAwinPromotions(fonte: Fonte): Promise<ResultadoColeta> {
   const res: ResultadoColeta = {
     fonte_id: fonte.id,
     fonte_nome: fonte.nome,
@@ -574,10 +602,7 @@ async function coletarAwinPromotions(fonte: Fonte, marca: Marca): Promise<Result
       },
       body: JSON.stringify({ filters: { status: "active" }, pagination: { page: 1, pageSize: 50 } }),
     });
-    if (!response.ok) {
-      res.erro = `Awin API retornou HTTP ${response.status}.`;
-      return res;
-    }
+    if (!response.ok) return falhou(res, "A Awin", response.status);
     const json = (await response.json()) as {
       data?: Array<{
         title?: string;
@@ -600,10 +625,6 @@ async function coletarAwinPromotions(fonte: Fonte, marca: Marca): Promise<Result
         res.cupons = (res.cupons || 0) + 1;
       }
     }
-    const db = getDb();
-    db.prepare(
-      "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
-    ).run(new Date().toISOString(), res.cupons || 0, fonte.id);
     return res;
   } catch (err) {
     res.erro = err instanceof Error ? err.message : "Erro ao consultar Awin API.";
@@ -652,15 +673,12 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
       },
     });
     clearTimeout(timer);
-    if (!response.ok) {
-      res.erro = `Pechinchou retornou HTTP ${response.status}.`;
-      return res;
-    }
+    if (!response.ok) return falhou(res, "O Pechinchou", response.status);
 
     const html = await response.text();
     const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
     if (!match?.[1]) {
-      res.erro = "Estrutura de dados do Pechinchou nao encontrada.";
+      res.erro = "O Pechinchou mudou a página e não consegui ler.";
       return res;
     }
     const json = JSON.parse(match[1]) as {
@@ -693,7 +711,8 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
       }
 
       const hashDedup = `pechinchou:${p.id}`;
-      if (jaExisteRecente(hashDedup, titulo)) {
+      const veio = { origem: fonte.nome, preco };
+      if (jaExisteRecente(hashDedup, titulo, undefined, veio)) {
         res.duplicadas++;
         continue;
       }
@@ -707,8 +726,7 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
         }
         const urlLoja = lojaLink.urlLoja;
         // Mesmo produto que ja chegou por outra fonte (mesmo link da loja)
-        const mesmaUrl = db.prepare("SELECT 1 FROM ofertas WHERE url_original = ? LIMIT 1").get(urlLoja);
-        if (mesmaUrl) {
+        if (jaTemEsseProduto(urlLoja, titulo, veio)) {
           res.duplicadas++;
           continue;
         }
@@ -750,16 +768,13 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
           registrarCupomAutomatico(cupom, loja, titulo);
           res.cupons = (res.cupons || 0) + 1;
         }
-        registrarPrecoHistorico(hashDedup, preco);
+        registrarPrecoHistorico(extrairHashDedup(urlLoja, titulo), preco);
         res.novas++;
       } finally {
         liberar();
       }
     }
 
-    db.prepare(
-      "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
-    ).run(new Date().toISOString(), res.novas, fonte.id);
     return res;
   } catch (err) {
     res.erro = err instanceof Error ? err.message : "Erro ao coletar Pechinchou.";
@@ -767,9 +782,6 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
   }
 }
 
-/** Ultima leitura de cada canal do Telegram: no maximo uma por minuto, mesmo com o coletor de 20s. */
-const ultimaLeituraTelegram = new Map<string, number>();
-const INTERVALO_TELEGRAM_MS = 60_000;
 /** Na primeira leitura de um canal, so entra o que saiu nessa janela (nao enche a fila de post velho). */
 const JANELA_PRIMEIRA_LEITURA_MS = 30 * 60_000;
 
@@ -782,18 +794,13 @@ function bancoTelegramPublico() {
 async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string): Promise<ResultadoColeta> {
   const res: ResultadoColeta = { fonte_id: fonte.id, fonte_nome: fonte.nome, lidas: 0, novas: 0, duplicadas: 0, filtradas: 0 };
   const agora = Date.now();
-  if (agora - (ultimaLeituraTelegram.get(fonte.id) || 0) < INTERVALO_TELEGRAM_MS) return res;
-  ultimaLeituraTelegram.set(fonte.id, agora);
 
   try {
     const resposta = await fetchSeguro(urlPreviaTelegram(canal), {
       signal: AbortSignal.timeout(10_000),
       headers: { "User-Agent": "Mozilla/5.0 (compatible; pega-oferta)", Accept: "text/html" },
     });
-    if (!resposta.ok) {
-      res.erro = `HTTP ${resposta.status} ao ler o canal do Telegram.`;
-      return res;
-    }
+    if (!resposta.ok) return falhou(res, "O Telegram", resposta.status);
     const posts = lerPostsDaPrevia(await resposta.text());
     if (posts.length === 0) {
       res.erro = "Canal sem prévia pública. Use o link de um canal público (t.me/nome); grupo e canal privado não funcionam.";
@@ -818,7 +825,7 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
     `);
 
     for (const post of novos) {
-      const oferta = await parsearTextoOferta(post.texto, marca);
+      const oferta = await parsearTextoOferta(post.texto, marca, true);
       // Recado, enquete, sorteio: sem preco e sem cupom nao e oferta
       if (oferta.preco <= 0 && !oferta.cupom) {
         res.filtradas++;
@@ -829,7 +836,7 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
         res.filtradas++;
         continue;
       }
-      if (jaExisteRecente(oferta.hash_dedup, oferta.titulo, oferta.url_original)) {
+      if (jaExisteRecente(oferta.hash_dedup, oferta.titulo, oferta.url_original, { origem: fonte.nome, preco: oferta.preco, cupom: oferta.cupom })) {
         res.duplicadas++;
         continue;
       }
@@ -847,6 +854,7 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
           oferta.cupom,
           oferta.url_original,
           oferta.url_afiliado,
+          // A foto da loja vem primeiro; a do post serve quando a loja nao deixa ler a pagina
           oferta.imagem_url || post.foto,
           oferta.hash_dedup,
           fonte.nome,
@@ -864,9 +872,6 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
     db.prepare(
       "INSERT INTO telegram_publico (fonte_id, ultimo_post) VALUES (?, ?) ON CONFLICT(fonte_id) DO UPDATE SET ultimo_post = MAX(ultimo_post, excluded.ultimo_post)"
     ).run(fonte.id, posts[posts.length - 1].id);
-    db.prepare(
-      "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
-    ).run(new Date().toISOString(), res.novas, fonte.id);
     return res;
   } catch (err) {
     res.erro = err instanceof Error ? err.message : "Erro ao ler o canal do Telegram.";
@@ -874,8 +879,13 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
   }
 }
 
+/**
+ * Catalogo oficial do Mercado Livre (sites/MLB/search, AppID/Secret ja conectados em
+ * Contas de Afiliado). Busca por palavra-chave direto no catalogo, sem depender de link de
+ * grupo de WhatsApp ou de feed de terceiro.
+ */
 interface ShopeeOfferNode {
-  itemId: number;
+  itemId: string;
   productName: string;
   price: string;
   priceDiscountRate: number;
@@ -971,7 +981,7 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
         titulo,
         "shopee",
         preco,
-        precoAntigo,
+        precoAntigo || null,
         descontoPct || null,
         "",
         n.productLink,
@@ -995,19 +1005,12 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
   return res;
 }
 
-/**
- * Catalogo oficial do Mercado Livre (sites/MLB/search, App ID/Secret ja conectados em Contas de
- * Afiliado). Busca direto na API — nao depende de link espelhado de grupo de WhatsApp — e aplica
- * a tag (matt_word/matt_tool) da marca no permalink que a propria API devolve.
- * A URL da fonte carrega a busca depois do "?q=": cadastre
- * https://api.mercadolibre.com/sites/MLB/search?q=fone+bluetooth (ou so "?q=ofertas" pra geral).
- */
 async function coletarMercadoLivreOfertas(fonte: Fonte, marca: Marca): Promise<ResultadoColeta> {
   const db = getDb();
   const res: ResultadoColeta = { fonte_id: fonte.id, fonte_nome: fonte.nome, lidas: 0, novas: 0, duplicadas: 0, filtradas: 0 };
 
   // Cada chamada traz ate 50 itens: respeita o intervalo_min da propria fonte pra nao inundar a
-  // fila so com ML a cada 20s (mesmo motivo da Shopee, ver coletarShopeeOfertas).
+  // fila so com ML a cada 20s.
   if (fonte.ultima_coleta) {
     const minutosDesde = (Date.now() - new Date(fonte.ultima_coleta).getTime()) / 60_000;
     if (minutosDesde < (fonte.intervalo_min || 20)) return res;
@@ -1128,7 +1131,7 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
     return coletarPechinchou(fonte, marca);
   }
   if (/api\.awin\.com\/publisher\//i.test(fonte.url)) {
-    return coletarAwinPromotions(fonte, marca);
+    return coletarAwinPromotions(fonte);
   }
   if (/open-api\.affiliate\.shopee\.com\.br/i.test(fonte.url)) {
     return coletarShopeeOfertas(fonte, marca);
@@ -1159,10 +1162,7 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
     });
     clearTimeout(timer);
 
-    if (!response.ok) {
-      res.erro = `HTTP ${response.status} ao ler o feed.`;
-      return res;
-    }
+    if (!response.ok) return falhou(res, "O site", response.status);
 
     const xml = await response.text();
     const itens = xml.match(/<(?:item|entry)[\s\S]*?<\/(?:item|entry)>/gi) || [];
@@ -1211,7 +1211,7 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
       }
       const hashDedup = extrairHashDedup(urlExpandida, titulo);
 
-      if (jaExisteRecente(hashDedup, titulo, urlExpandida)) {
+      if (jaExisteRecente(hashDedup, titulo, urlExpandida, { origem: fonte.nome, preco, cupom })) {
         res.duplicadas++;
         continue;
       }
@@ -1256,9 +1256,6 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
       if (typeof liberarRss === 'function') liberarRss();
     }
 
-    db.prepare(
-      "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
-    ).run(new Date().toISOString(), res.novas, fonte.id);
 
     return res;
   } catch (err) {

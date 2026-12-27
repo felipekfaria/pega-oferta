@@ -21,7 +21,7 @@ export interface CrmContato {
   tags: string;
   desejo_produto: string;
   desejo_preco_max: number;
-  status: "ativo" | "avisado" | "converteu";
+  status: "ativo" | "avisado" | "converteu" | "parou";
   notas: string;
   criado_em: string;
 }
@@ -118,9 +118,32 @@ function seedV3(db: ReturnType<typeof getDb>) {
   ).run();
 }
 
+/** Grupo da campanha abaixo do limite (cascata); se todos lotados, cai no ultimo. null = campanha sem grupo ativo. */
+export function escolherGrupoDaCascata(slug: string): GrupoCascata | null {
+  const grupos = getDbV3()
+    .prepare("SELECT * FROM grupos_cascata WHERE campanha_slug = ? AND ativo = 1 ORDER BY ordem ASC")
+    .all(slug) as unknown as GrupoCascata[];
+  if (grupos.length === 0) return null;
+  return grupos.find((g) => g.membros_atuais < g.limite_membros) || grupos[grupos.length - 1]!;
+}
+
+/** Registra o clique (contador do grupo + linha no historico) de uma campanha da cascata. */
+export function registrarCliqueCascata(slug: string, grupoId: string, utmSource: string) {
+  const db = getDbV3();
+  db.prepare("UPDATE grupos_cascata SET cliques = cliques + 1 WHERE id = ?").run(grupoId);
+  db.prepare(
+    "INSERT INTO cliques_cascata (id, campanha_slug, grupo_id, utm_source, criado_em) VALUES (?, ?, ?, ?, ?)"
+  ).run(gerarId("clq"), slug, grupoId, utmSource.slice(0, 40), new Date().toISOString());
+}
+
 export function registrarPrecoHistorico(hashDedup: string, preco: number) {
   if (!hashDedup || preco <= 0) return;
   const db = getDbV3();
+  const ultimo = db
+    .prepare("SELECT preco, criado_em FROM historico_precos WHERE hash_dedup = ? ORDER BY criado_em DESC LIMIT 1")
+    .get(hashDedup) as { preco: number; criado_em: string } | undefined;
+  // O mesmo preco conta uma vez por dia
+  if (ultimo && ultimo.preco === preco && Date.now() - Date.parse(ultimo.criado_em) < 20 * 3600_000) return;
   db.prepare(
     "INSERT INTO historico_precos (id, hash_dedup, preco, criado_em) VALUES (?, ?, ?, ?)"
   ).run(gerarId("hst"), hashDedup, preco, new Date().toISOString());

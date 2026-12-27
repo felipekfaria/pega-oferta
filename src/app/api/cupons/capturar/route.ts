@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lerCorpo } from "@/lib/corpo";
 import { registrarCupomAutomatico } from "@/lib/scraper-og";
 import { pareceCodigoCupom } from "@/lib/parser";
 
@@ -66,10 +67,10 @@ function extrairCodigoCupom(texto: string): string | null {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as {
+  const body = await lerCorpo<{
     texto?: string;
     origem_label?: string;
-  };
+  }>(req, "texto", "origem_label");
   const texto = (body.texto || "").trim();
   if (!texto) return NextResponse.json({ ignorado: true }, { status: 400 });
 

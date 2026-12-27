@@ -148,3 +148,51 @@ export async function finalizarLinkAfiliado<
   const r = await gerarLinkCurtoShopee(limpa);
   return r.ok ? { ...conv, urlAfiliado: r.link, convertido: true } : conv;
 }
+
+/** shopId e itemId do link da Shopee: "-i.<loja>.<item>", "/product/<loja>/<item>" ou "/<nome-da-loja>/<loja>/<item>". */
+export function idsProdutoShopee(urlStr: string): { shopId: string; itemId: string } | null {
+  let url: URL;
+  try {
+    url = new URL(urlStr);
+  } catch {
+    return null;
+  }
+  if (!/(^|\.)shopee\.com\.br$/i.test(url.hostname)) return null;
+  const m =
+    url.pathname.match(/-i\.(\d{3,15})\.(\d{3,20})(?:[/?#]|$)/) ||
+    url.pathname.match(/^\/product\/(\d{3,15})\/(\d{3,20})\/?$/) ||
+    url.pathname.match(/^\/[^/]+\/(\d{3,15})\/(\d{3,20})\/?$/);
+  return m ? { shopId: m[1], itemId: m[2] } : null;
+}
+
+/** Faixa de preco do produto pela Open API (muda com a variacao). null = sem credencial ou a API nao respondeu. */
+export async function precoProdutoShopee(urlStr: string): Promise<{ existe: boolean; menor: number; maior: number } | null> {
+  const ids = idsProdutoShopee(urlStr);
+  const cred = credenciaisShopee();
+  if (!ids || !cred) return null;
+  const r = await consultaShopee<{ productOfferV2?: { nodes?: Array<{ priceMin?: string; priceMax?: string }> } }>(
+    `query{productOfferV2(shopId:${ids.shopId},itemId:${ids.itemId},limit:1){nodes{priceMin priceMax}}}`,
+    cred,
+    8_000
+  );
+  if (!r.ok) return null;
+  const no = r.data.productOfferV2?.nodes?.[0];
+  return { existe: Boolean(no), menor: Number(no?.priceMin) || 0, maior: Number(no?.priceMax) || 0 };
+}
+
+/**
+ * Foto oficial do produto pela Open API de afiliados (a pagina da Shopee nao entrega a foto sem
+ * navegador). So funciona com AppID/Secret configurados em Contas de Afiliado.
+ */
+export async function fotoProdutoShopee(urlStr: string): Promise<string> {
+  const ids = idsProdutoShopee(urlStr);
+  const cred = credenciaisShopee();
+  if (!ids || !cred) return "";
+  const r = await consultaShopee<{ productOfferV2?: { nodes?: Array<{ imageUrl?: string }> } }>(
+    `query{productOfferV2(shopId:${ids.shopId},itemId:${ids.itemId},limit:1){nodes{imageUrl}}}`,
+    cred,
+    8_000
+  );
+  const imagem = r.ok ? r.data.productOfferV2?.nodes?.[0]?.imageUrl || "" : "";
+  return /^https:\/\//i.test(imagem) ? imagem : "";
+}
