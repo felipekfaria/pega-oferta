@@ -8,6 +8,7 @@ import { useAssunto } from "@/components/galpao/balcao";
 import { Folha } from "@/components/galpao/folha";
 import { Aviso } from "@/components/ui/aviso";
 import { ESTILOS_LOJA, PADRAO_CUPOM_INICIAL, limparTextoInterno, limparValidadePublica, type PadraoCupomClient } from "@/lib/cupom-arte";
+import { simboloMoeda } from "@/lib/moeda";
 
 export default function CuponsPage() {
   const [cupons, setCupons] = useState<Cupom[]>([]);
@@ -147,7 +148,7 @@ export default function CuponsPage() {
         <ul className="cp-parede">
           {achados.slice(0, quantos).map((x) => {
             const l = ESTILOS_LOJA[x.loja] || ESTILOS_LOJA.outra;
-            const vale = [limparTextoInterno(x.descricao), x.valor_minimo > 0 && `mínimo de R$ ${x.valor_minimo.toFixed(0)}`].filter(Boolean).join(", ");
+            const vale = [limparTextoInterno(x.descricao), x.valor_minimo > 0 && `mínimo de ${simboloMoeda()} ${x.valor_minimo.toFixed(0)}`].filter(Boolean).join(", ");
             return (
               <li key={x.id}>
                 <button type="button" onClick={() => abrir(x.id)} className={`cp ${x.status === "expirado" ? "is-vencido" : ""}`} style={{ "--cp": l.cartao ?? l.bg, "--cp-letra": l.fg } as React.CSSProperties}>
@@ -207,7 +208,7 @@ export default function CuponsPage() {
             </label>
             <label>
               Desconto
-              <input value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="R$ 20 acima de R$ 150" className="campo" />
+              <input value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder={`${simboloMoeda()} 20 acima de ${simboloMoeda()} 150`} className="campo" />
             </label>
             <label>
               Compra mínima, em reais

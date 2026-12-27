@@ -1,5 +1,6 @@
 import type { Canal } from "@/lib/canais";
 import type { CartaoFunil, DestinoFunil, VendaFunil } from "@/lib/funil";
+import { formatarPreco } from "@/lib/moeda";
 
 export type { CartaoFunil, DestinoFunil, VendaFunil };
 
@@ -26,7 +27,7 @@ export const LOJAS: Record<string, string> = {
 };
 export const nomeLoja = (id: string) => LOJAS[id] || "Outra loja";
 
-export const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+export const reais = (v: number) => formatarPreco(v);
 
 export function quando(iso: string): string {
   const d = new Date(iso);

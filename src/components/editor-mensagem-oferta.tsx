@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Chave } from "@/components/ui/chave";
+import { formatarPreco } from "@/lib/moeda";
 
 interface Props {
   marcaNome: string;
@@ -14,12 +15,12 @@ interface Props {
 const VARIAVEIS: Array<{ chave: string; label: string; exemplo: string }> = [
   { chave: "{{titulo}}", label: "Título", exemplo: "Fone JBL Tune 520BT Bluetooth" },
   { chave: "{{loja}}", label: "Loja", exemplo: "Amazon" },
-  { chave: "{{bloco_preco}}", label: "Preço completo", exemplo: "De ~R$ 299,00~ por *R$ 179,90* (-40%)" },
-  { chave: "{{preco}}", label: "Preço atual", exemplo: "R$ 179,90" },
-  { chave: "{{preco_antigo}}", label: "Preço antigo", exemplo: "R$ 299,00" },
+  { chave: "{{bloco_preco}}", label: "Preço completo", exemplo: `De ~${formatarPreco(299)}~ por *${formatarPreco(179.9)}* (-40%)` },
+  { chave: "{{preco}}", label: "Preço atual", exemplo: formatarPreco(179.9) },
+  { chave: "{{preco_antigo}}", label: "Preço antigo", exemplo: formatarPreco(299) },
   { chave: "{{desconto}}", label: "Desconto", exemplo: "40%" },
-  { chave: "{{economia}}", label: "Economia", exemplo: "R$ 119,10" },
-  { chave: "{{parcelas}}", label: "Parcelas", exemplo: "10x de R$ 17,99 sem juros" },
+  { chave: "{{economia}}", label: "Economia", exemplo: formatarPreco(119.1) },
+  { chave: "{{parcelas}}", label: "Parcelas", exemplo: `10x de ${formatarPreco(17.99)} sem juros` },
   { chave: "{{bloco_cupom}}", label: "Cupom completo", exemplo: "🏷️ Cupom: `JBL15`" },
   { chave: "{{cupom}}", label: "Código do cupom", exemplo: "JBL15" },
   { chave: "{{link}}", label: "Link", exemplo: "https://amzn.to/pega-oferta" },
@@ -50,12 +51,12 @@ function renderPreview(template: string, comCupom: boolean, marcaNome: string): 
   const mapa: Record<string, string> = {
     "{{titulo}}": "Fone JBL Tune 520BT Bluetooth 57h",
     "{{loja}}": "Amazon",
-    "{{bloco_preco}}": "De ~R$ 299,00~ por *R$ 179,90* (-40%)",
-    "{{preco}}": "R$ 179,90",
-    "{{preco_antigo}}": "R$ 299,00",
+    "{{bloco_preco}}": `De ~${formatarPreco(299)}~ por *${formatarPreco(179.9)}* (-40%)`,
+    "{{preco}}": formatarPreco(179.9),
+    "{{preco_antigo}}": formatarPreco(299),
     "{{desconto}}": "40%",
-    "{{economia}}": "R$ 119,10",
-    "{{parcelas}}": "10x de R$ 17,99 sem juros",
+    "{{economia}}": formatarPreco(119.1),
+    "{{parcelas}}": `10x de ${formatarPreco(17.99)} sem juros`,
     "{{bloco_cupom}}": comCupom ? "🏷️ Cupom: `JBL15`" : "",
     "{{cupom}}": comCupom ? "JBL15" : "",
     "{{link}}": "https://www.amazon.com.br/dp/B0C1.../?tag=seucanal-20",

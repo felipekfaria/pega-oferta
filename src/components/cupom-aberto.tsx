@@ -6,6 +6,7 @@ import { Check, Copy, Download, ImagePlus, Send } from "lucide-react";
 import { Chave } from "@/components/ui/chave";
 import { PADRAO_CUPOM_INICIAL, limparTextoInterno, limparValidadePublica, montarLegendaCupom, renderizarArteCupomPng, type PadraoCupomClient } from "@/lib/cupom-arte";
 import { ehCanalDoZap } from "@/lib/canais";
+import { simboloMoeda } from "@/lib/moeda";
 
 export interface Cupom {
   id: string;
@@ -68,7 +69,7 @@ export function CupomAberto({
   const [copiado, setCopiado] = useState(false);
 
   const mensagem = escrita ?? montarLegendaCupom({ template: padrao.templateMensagem, codigo, loja, link, arroba, valorMinimo, validade });
-  const detalhe = [limparTextoInterno(cupom.descricao), valorMinimo > 0 && `mínimo de R$ ${valorMinimo.toFixed(0)}`, limparValidadePublica(validade)].filter(Boolean).join(", ");
+  const detalhe = [limparTextoInterno(cupom.descricao), valorMinimo > 0 && `mínimo de ${simboloMoeda()} ${valorMinimo.toFixed(0)}`, limparValidadePublica(validade)].filter(Boolean).join(", ");
 
   useEffect(() => {
     let vale = true;

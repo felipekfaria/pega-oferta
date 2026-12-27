@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { EnderecoBloqueado, fetchSeguro } from "./rede-segura";
 import type { Marca } from "./db";
 import { produtoDoHtmlDaVitrineML } from "./vitrine-ml";
+import { formatarPreco } from "./moeda";
 
 export type LojaDetectada =
   | "amazon"
@@ -589,9 +590,6 @@ export function linkComTagDoUsuario(
   return false;
 }
 
-/** Criar o formatador e a parte lenta: um so serve para todos os precos. */
-const REAIS = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-
 export function formatarMoeda(valor: number): string {
-  return REAIS.format(valor);
+  return formatarPreco(valor);
 }

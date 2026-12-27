@@ -7,6 +7,7 @@ import { Foto } from "@/components/funil/cartao";
 import { nomeLoja, quando, reais } from "@/components/funil/comum";
 import type { RaioX as Dados } from "@/lib/quebra-tela";
 import type { Tom, Veredito } from "@/lib/veredito";
+import { simboloMoeda } from "@/lib/moeda";
 
 export const NOME_VEREDITO: Record<Veredito, string> = { boa: "Boa", sem_conferir: "Não conferida", duvidosa: "Duvidosa", lixo: "Lixo" };
 
@@ -17,7 +18,7 @@ export function Porque({ tom, children }: { tom: Tom; children: React.ReactNode 
   return (
     <span className={`qb-porque is-${tom}`}>
       <Icone className="h-[17px] w-[17px]" aria-hidden />
-      <span>{typeof children === "string" ? children.replace(/R\$ /g, "R$\u00a0") : children}</span>
+      <span>{typeof children === "string" ? children.replaceAll(`${simboloMoeda()} `, `${simboloMoeda()}\u00a0`) : children}</span>
     </span>
   );
 }

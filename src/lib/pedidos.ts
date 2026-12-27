@@ -10,6 +10,7 @@ import { PASSOU_NA_QUEBRA } from "./grupos";
 import { prepararOferta } from "./mandar";
 import { oQueEstaSeguro } from "./pausas";
 import { conferirAntesDeSair } from "./quebra";
+import { simboloMoeda } from "./moeda";
 import { responderNaConversa } from "./responder-sozinho";
 
 // "Air fryer até 300": guarda o que a pessoa pediu e procura por ela. Avisar sozinho comeca desligado.
@@ -82,7 +83,7 @@ export async function rodadaDosPedidos(): Promise<boolean> {
         2
       );
       db.prepare("UPDATE crm_contatos SET status = 'avisado' WHERE id = ?").run(c.id);
-      anotar({ quem: "Avisos de pedido", fez: `Avisou ${c.nome} sobre ${o.titulo}`, porque: `Pediu ${c.desejo_produto}${c.desejo_preco_max > 0 ? ` até R$ ${c.desejo_preco_max.toLocaleString("pt-BR")}` : ""}`, ofertaId: o.id });
+      anotar({ quem: "Avisos de pedido", fez: `Avisou ${c.nome} sobre ${o.titulo}`, porque: `Pediu ${c.desejo_produto}${c.desejo_preco_max > 0 ? ` até ${simboloMoeda()} ${c.desejo_preco_max.toLocaleString("pt-BR")}` : ""}`, ofertaId: o.id });
       return true;
     }
   }

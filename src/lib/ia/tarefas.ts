@@ -6,6 +6,7 @@ import { lerBusca } from "../busca";
 import { lerParaRascunho, ofertasPara } from "../conversas";
 import { numerosDesde, numerosDeHoje, oQueArrumar } from "../saude";
 import type { Motivo } from "../veredito";
+import { simboloMoeda } from "../moeda";
 import { curar } from "./curar";
 import { pilotar } from "./piloto";
 import { agoraIa, getDbIa, iaLigada, lerIa, passouDoTeto, perguntar } from "./config";
@@ -150,7 +151,7 @@ async function retrato() {
 }
 
 const QUEM = `Você ajuda uma pessoa que posta ofertas com link de afiliado em grupos. Você recebe os números da operação dela em JSON.
-Fale só do que está nos números. Se eles não respondem a pergunta, diga o que falta. Todo problema vem junto com o que fazer. Valores em R$.
+Fale só do que está nos números. Se eles não respondem a pergunta, diga o que falta. Todo problema vem junto com o que fazer. Valores em ${simboloMoeda()}.
 Você só lê: não consegue postar, apagar nem mudar nada, então não prometa isso. ${DADO} ${FALA}`;
 
 export async function responder(conversa: MensagemIa[]): Promise<string> {
@@ -191,7 +192,7 @@ export async function procurarComIa(pedido: string): Promise<Array<{ id: string;
     await perguntar(
       `A pessoa procura uma oferta para postar. Escolha na lista até 12 que combinam de verdade com o pedido, a melhor primeiro. Se nenhuma combina, responda [].
 ${DADO} ${FALA}\nResponda só com JSON: [{"n":1,"porque":"até 60 letras"}]`,
-      [{ papel: "usuario", texto: `Pedido: ${curto(pedido, 200)}\n\nLista:\n${linhas.map((l, i) => `${i + 1}. ${curto(l.titulo, 110)} | R$ ${l.preco} | ${l.loja}`).join("\n")}` }]
+      [{ papel: "usuario", texto: `Pedido: ${curto(pedido, 200)}\n\nLista:\n${linhas.map((l, i) => `${i + 1}. ${curto(l.titulo, 110)} | ${simboloMoeda()} ${l.preco} | ${l.loja}`).join("\n")}` }]
     )
   );
   if (!Array.isArray(r)) throw new ErroIa("A IA respondeu fora do formato. Tente de novo.");
