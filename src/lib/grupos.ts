@@ -101,6 +101,7 @@ export function getDbGrupos() {
   for (const sql of [
     "ALTER TABLE ofertas ADD COLUMN nichos TEXT",
     "ALTER TABLE ofertas ADD COLUMN legenda_ia TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE ofertas ADD COLUMN titulo_link_suspeito INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE fontes ADD COLUMN nicho TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE grupos_auto ADD COLUMN lojas TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE grupos_auto ADD COLUMN preco_min REAL NOT NULL DEFAULT 0",
@@ -589,7 +590,11 @@ interface OfertaTriagem {
   cupom: string;
   url_afiliado: string;
   nichos: string | null;
+  titulo_link_suspeito: number;
 }
+
+/** Motivo de quando o titulo e o link parecem ser de produtos diferentes (ver linkMLSuspeitoDoTitulo no coletor). */
+export const MOTIVO_TITULO_LINK_SUSPEITO = "Título e link parecem ser de produtos diferentes — aguardando revisão";
 
 
 const NOME_LOJA: Record<string, string> = {
@@ -608,6 +613,7 @@ export function ehDestinoRede(jid: string) {
 export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRedes, notaDe?: ReturnType<typeof abrirNotas>): string | null {
   const loja = detectarLoja(o.url_afiliado || "");
   if (!linkDeLojaOficial(o.url_afiliado)) return MOTIVO_SEM_LINK;
+  if (o.titulo_link_suspeito) return MOTIVO_TITULO_LINK_SUSPEITO;
   if (g.lojas.length && !(g.lojas as string[]).includes(loja)) return `${NOME_LOJA[loja] || loja} desmarcada no grupo`;
   if (g.nichos.length) {
     const daOferta = (o.nichos || "").split(",").filter(Boolean);
@@ -667,7 +673,7 @@ export function triarGrupo(jid: string, soEstas?: string[]): { fila: number; des
   classificarOfertasPendentes();
   const novas = db
     .prepare(
-      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.nichos
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.nichos, o.titulo_link_suspeito
        FROM ofertas o
        WHERE o.exemplo = 0 AND o.status != 'descartada' AND o.criado_em >= ? AND ${PASSOU_NA_QUEBRA}
          AND NOT EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.jid = ? AND x.oferta_id = o.id)
@@ -727,6 +733,48 @@ export function triarTodos() {
   ).map((o) => o.id);
   if (faltando.length) for (const g of grupos) triarGrupo(g.jid, faltando);
   triadoEm = versaoDoBanco();
+}
+
+export interface OfertaSuspeita {
+  id: string;
+  titulo: string;
+  loja: string;
+  preco: number;
+  url_original: string;
+  url_afiliado: string;
+  imagem_url: string;
+  criado_em: string;
+}
+
+/** Ofertas com titulo e link possivelmente de produtos diferentes, aguardando revisao (nao foram enviadas a nenhum grupo). */
+export function listarOfertasSuspeitas(): OfertaSuspeita[] {
+  return getDbGrupos()
+    .prepare(
+      `SELECT id, titulo, loja, preco, url_original, url_afiliado, imagem_url, criado_em
+       FROM ofertas WHERE titulo_link_suspeito = 1 AND status != 'descartada'
+       ORDER BY criado_em DESC LIMIT 100`
+    )
+    .all() as unknown as OfertaSuspeita[];
+}
+
+/**
+ * Decide uma oferta suspeita: "liberar" tira a marca e refaz a esteira de todos os grupos
+ * (ela volta a poder ser enviada); "descartar" marca a oferta como descartada de vez.
+ */
+export function revisarOfertaSuspeita(ofertaId: string, decisao: "liberar" | "descartar"): boolean {
+  const db = getDbGrupos();
+  const existe = db.prepare("SELECT 1 FROM ofertas WHERE id = ? AND titulo_link_suspeito = 1").get(ofertaId);
+  if (!existe) return false;
+  if (decisao === "descartar") {
+    db.prepare("UPDATE ofertas SET status = 'descartada' WHERE id = ?").run(ofertaId);
+    return true;
+  }
+  db.prepare("UPDATE ofertas SET titulo_link_suspeito = 0 WHERE id = ?").run(ofertaId);
+  // Tira dos "descartada" da esteira de cada grupo pra ela ser re-triada do zero
+  db.prepare("DELETE FROM grupo_esteira WHERE oferta_id = ? AND manual = 0").run(ofertaId);
+  triadoEm = ""; // forca o triarTodos a reprocessar essa oferta de novo (o cache so pula se nada mudou)
+  triarTodos();
+  return true;
 }
 
 let limpezaEm = 0;
