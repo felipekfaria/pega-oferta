@@ -13,6 +13,8 @@ import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 import { guardarBotAntigo, lerRegrasTelegram } from "./telegram";
 import { detectarLoja, ehLojaOficial, linkDeLojaOficial, type LojaOficial } from "./afiliado";
 import { formatarMensagemOferta } from "./parser";
+import { notaOferta } from "./nota-oferta";
+import { selecionarFilaComDiversidade, type OfertaFilaDiversa } from "./diversidade-lojas";
 
 /** manual: a fila do grupo enche sozinha e voce manda. auto: manda sozinho no ritmo do grupo. */
 export type ModoGrupo = "manual" | "auto";
@@ -657,7 +659,7 @@ export function esteiraDoGrupo(jid: string, limite = 200) {
   const ultimaMensagem = db.prepare(
     "SELECT mensagem FROM envios WHERE oferta_id = ? AND destino = ? AND status IN ('enviado', 'simulado') ORDER BY criado_em DESC LIMIT 1"
   );
-  const listar = (status: StatusNaEsteira, ordem: string) =>
+  const listar = (status: StatusNaEsteira, ordem: string, tetoLinhas = limite) =>
     (
       db
         .prepare(
@@ -666,7 +668,7 @@ export function esteiraDoGrupo(jid: string, limite = 200) {
            WHERE x.jid = ? AND x.status = ? ${status === "fila" ? "AND o.status != 'descartada'" : ""}
            ORDER BY ${ordem} LIMIT ?`
         )
-        .all(jid, status, limite) as unknown as Array<Record<string, unknown>>
+        .all(jid, status, tetoLinhas) as unknown as Array<Record<string, unknown>>
     ).map((r) => {
       let mensagem = "";
       if (status === "enviada") {
@@ -705,8 +707,28 @@ export function esteiraDoGrupo(jid: string, limite = 200) {
   // Fora da fila nao precisa olhar a oferta: a que e apagada sai daqui junto
   const foraDaFila = db.prepare("SELECT COUNT(*) as n FROM grupo_esteira WHERE jid = ? AND status = ?");
   const contar = (status: StatusNaEsteira) => ((status === "fila" ? naFila : foraDaFila).get(jid, status) as { n: number }).n;
+  // Mostra a fila ja na ordem real de envio (intercalada entre as lojas), nao so a mais nova primeiro.
+  // Busca a fila inteira (sem cortar no "limite" da tela) pra reordenar certo: se faltar oferta
+  // nessa base, o intercalamento "pula" ela e junta varias da mesma loja por engano.
+  const filaIntercalada = () => {
+    const bruta = listar("fila", "o.criado_em DESC", 100_000);
+    const porOferta = new Map(bruta.map((i) => [i.oferta_id, i]));
+    const comNota: OfertaFilaDiversa[] = bruta.map((i) => ({
+      oferta_id: i.oferta_id,
+      loja: i.loja,
+      criado_em: i.criado_em,
+      nota: notaOferta(i).nota,
+    }));
+    const ordem = ehDestinoRede(jid)
+      ? bruta.map((i) => i.oferta_id)
+      : selecionarFilaComDiversidade(comNota, enviadosHojePorLoja(jid), comNota.length);
+    return ordem
+      .map((id) => porOferta.get(id))
+      .filter((i): i is ItemEsteira => Boolean(i))
+      .slice(0, limite);
+  };
   return {
-    fila: listar("fila", "o.criado_em DESC"),
+    fila: filaIntercalada(),
     enviadas: listar("enviada", "x.atualizado_em DESC"),
     descartadas: listar("descartada", "x.atualizado_em DESC"),
     total: { fila: contar("fila"), enviadas: contar("enviada"), descartadas: contar("descartada") },
@@ -797,9 +819,22 @@ const foraAs = (lojas: string[]) => (lojas.length ? ` AND o.loja NOT IN (${lojas
 /** Quanto a oferta espera a opiniao da IA. Passou disso, ela esta fora do ar e vale a nota do painel. */
 const ESPERA_DA_IA = 10 * 60_000;
 
+/** Quantas ofertas de cada loja ja saíram hoje neste destino (grupo ou canal). */
+function enviadosHojePorLoja(jid: string): Record<string, number> {
+  const enviados = getDbGrupos()
+    .prepare(
+      `SELECT o.loja, COUNT(*) AS total
+       FROM envios e JOIN ofertas o ON o.id = e.oferta_id
+       WHERE e.destino = ? AND e.status IN ('enviado', 'simulado') AND e.criado_em >= ?
+       GROUP BY o.loja`
+    )
+    .all(jid, inicioDoDiaISO()) as unknown as Array<{ loja: string; total: number }>;
+  return Object.fromEntries(enviados.map((r) => [r.loja, Number(r.total) || 0]));
+}
+
 /**
  * As proximas da fila. A que ja falhou aqui vai para o fim: ela nao pode prender as outras. Nas redes, e quando a IA escolhe,
- * sai a melhor nota; no resto, a mais nova.
+ * sai a melhor nota; no resto, intercala entre as lojas (ver diversidade-lojas.ts) pra nao mandar varias seguidas da mesma.
  */
 function proximasDaFila(jid: string, desde: string, quantas: number, seguras: string[], sozinho: boolean): string[] {
   const { modo, corte } = lerCuradoria();
@@ -814,7 +849,20 @@ function proximasDaFila(jid: string, desde: string, quantas: number, seguras: st
        ORDER BY falhas, o.criado_em DESC LIMIT ?`
     )
     .all(jid, desde, ...seguras, pelaNota ? 300 : quantas) as unknown as Array<OfertaComNota & { criado_em: string; falhas: number }>;
-  if (!pelaNota) return fila.map((o) => o.id);
+  if (!pelaNota) {
+    // As que ja falharam ficam de fora da intercalacao (nao podem furar fila de novo) e saem por ultimo, na ordem antiga
+    const semFalha = fila.filter((o) => !o.falhas);
+    const comFalha = fila.filter((o) => o.falhas);
+    const comNota: OfertaFilaDiversa[] = semFalha.map((o) => ({
+      oferta_id: o.id,
+      loja: o.loja,
+      criado_em: o.criado_em,
+      nota: notaOferta(o).nota,
+    }));
+    const intercaladas = selecionarFilaComDiversidade(comNota, enviadosHojePorLoja(jid), quantas);
+    if (intercaladas.length >= quantas) return intercaladas;
+    return [...intercaladas, ...comFalha.map((o) => o.id)].slice(0, quantas);
+  }
   const notaDe = abrirNotas();
   const semIa = !iaLigada();
   const cansou = new Date(Date.now() - ESPERA_DA_IA).toISOString();
