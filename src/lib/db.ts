@@ -85,6 +85,7 @@ export interface ConfigOperacao {
   arroba_marca: string;
   logo_data_url: string;
   awin_api_token: string;
+  pixel_meta_id: string;
 }
 
 const DEFAULT_CONFIG: ConfigOperacao = {
@@ -100,6 +101,7 @@ const DEFAULT_CONFIG: ConfigOperacao = {
   arroba_marca: "@pegaoferta",
   logo_data_url: "",
   awin_api_token: "",
+  pixel_meta_id: "",
 };
 
 /** Uma conexao so por processo: o Next carrega este arquivo mais de uma vez (telas, API e relogios). */
@@ -317,6 +319,7 @@ export function getConfigOperacao(): ConfigOperacao {
     arroba_marca: map.get("arroba_marca") ?? DEFAULT_CONFIG.arroba_marca,
     logo_data_url: map.get("logo_data_url") ?? DEFAULT_CONFIG.logo_data_url,
     awin_api_token: map.get("awin_api_token") ?? DEFAULT_CONFIG.awin_api_token,
+    pixel_meta_id: map.get("pixel_meta_id") ?? DEFAULT_CONFIG.pixel_meta_id,
   };
 }
 
@@ -359,6 +362,7 @@ export function salvarConfigOperacao(parcial: Partial<ConfigOperacao>): ConfigOp
     arroba_marca: texto("arroba_marca"),
     logo_data_url: texto("logo_data_url"),
     awin_api_token: texto("awin_api_token"),
+    pixel_meta_id: texto("pixel_meta_id"),
   };
   const stmt = db.prepare(
     "INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor"
