@@ -22,6 +22,7 @@ import { registrarPrecoHistorico } from "./db-v3";
 import { anotarRepetida } from "./quebra";
 import { fetchSeguro } from "./rede-segura";
 import { consultaShopee, finalizarLinkAfiliado } from "./shopee-api";
+import { buscasDaRodada, buscasSoDestaques, consultaDasBuscas, MAX_NA_FILA, misturar, NOVAS_POR_RODADA, recusouABusca, valeAPena, type BuscaShopee } from "./shopee-busca";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
 import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram } from "./telegram-publico";
 import { buscarItensMercadoLivre, type MLItemBusca } from "./mercadolivre-api";
@@ -37,6 +38,8 @@ export interface ResultadoColeta {
   erro?: string;
   /** O site pediu para parar (403 ou 429): ele inteiro descansa. */
   bloqueou?: boolean;
+  /** Leu, mas nao do jeito normal. */
+  aviso?: string;
 }
 
 /** Resposta que nao deu certo, dita para a pessoa. */
@@ -893,10 +896,20 @@ interface ShopeeOfferNode {
   offerLink: string;
   productLink: string;
   shopName: string;
+  ratingStar?: string;
 }
 
 interface ShopeeOfferPage {
   nodes?: ShopeeOfferNode[];
+}
+
+/** Tabela que so existe depois que os grupos abrem uma vez: sem ela, lista vazia. */
+function lerSeguro<T>(sql: string): T[] {
+  try {
+    return getDb().prepare(sql).all() as unknown as T[];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -908,33 +921,33 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
   const db = getDb();
   const res: ResultadoColeta = { fonte_id: fonte.id, fonte_nome: fonte.nome, lidas: 0, novas: 0, duplicadas: 0, filtradas: 0 };
 
-  // A primeira versao buscava so 30 itens. Depois da carga inicial, quase todos voltavam como
-  // duplicados e a Shopee abastecia a fila muito menos que as outras lojas. A API do Brasil aceita
-  // no maximo 50 por pagina; tres aliases trazem 150 itens em uma unica chamada assinada.
-  // Sempre pedir as paginas 1-3 batia nos mesmos ~150 itens em destaque: o catalogo e bem maior
-  // que isso, mas sem rodar a janela de paginas a coleta nunca via o resto. Roda um bloco de 3
-  // paginas por vez, trocando o bloco a cada ciclo (6 blocos = cobre bem mais do catalogo).
-  const BLOCOS = 6;
-  const bloco = Math.floor(Date.now() / (20 * 60_000)) % BLOCOS;
-  const p1 = bloco * 3 + 1;
-  const campos = "nodes { itemId productName price priceDiscountRate imageUrl offerLink productLink shopName }";
-  const r = await consultaShopee<{
-    pagina1?: ShopeeOfferPage;
-    pagina2?: ShopeeOfferPage;
-    pagina3?: ShopeeOfferPage;
-  }>(`query {
-    pagina1: productOfferV2(page: ${p1}, limit: 50) { ${campos} }
-    pagina2: productOfferV2(page: ${p1 + 1}, limit: 50) { ${campos} }
-    pagina3: productOfferV2(page: ${p1 + 2}, limit: 50) { ${campos} }
-  }`);
+  // Destaques + palavras dos nichos, trocando a cada rodada. No maximo 50 itens por busca, varias numa chamada so.
+  const nichosDosGrupos = lerSeguro<{ nichos: string }>("SELECT nichos FROM grupos_auto WHERE ativo = 1 AND modo = 'auto' AND nichos != ''").flatMap((g) => g.nichos.split(",").filter(Boolean));
+  const vez = Math.floor(Date.now() / (15 * 60_000));
+  const buscar = (b: BuscaShopee[]) => consultaShopee<Record<string, ShopeeOfferPage | undefined>>(consultaDasBuscas(b));
+  let buscas = buscasDaRodada(vez, nichosDosGrupos);
+  let r = await buscar(buscas);
+  if (!r.ok && recusouABusca(r.erro)) {
+    res.aviso = `Só destaques, a Shopee recusou a busca por palavra: ${r.erro}`;
+    buscas = buscasSoDestaques(vez);
+    r = await buscar(buscas);
+  }
   if (!r.ok) {
     res.erro = r.erro;
     return res;
   }
-  const nodes = [r.data.pagina1, r.data.pagina2, r.data.pagina3]
-    .flatMap((pagina) => pagina?.nodes || [])
-    .filter((node, indice, todos) => todos.findIndex((outro) => outro.itemId === node.itemId) === indice);
+  const dados = r.data;
+  const achadaPorPalavra = new Set<ShopeeOfferNode>();
+  const nodes = misturar(
+    buscas.map((b, i) => {
+      const lista = dados[`b${i}`]?.nodes || [];
+      if (b.palavra) for (const n of lista) achadaPorPalavra.add(n);
+      return lista;
+    })
+  );
   res.lidas = nodes.length;
+  const naFila = lerSeguro<{ n: number }>("SELECT COUNT(DISTINCT e.oferta_id) AS n FROM grupo_esteira e JOIN grupos_auto g ON g.jid = e.jid JOIN ofertas o ON o.id = e.oferta_id WHERE e.status = 'fila' AND g.modo = 'auto' AND o.loja = 'shopee'")[0]?.n || 0;
+  const cabem = Math.max(0, Math.min(NOVAS_POR_RODADA, MAX_NA_FILA - naFila));
 
   const insertStmt = db.prepare(`
     INSERT INTO ofertas (
@@ -955,16 +968,18 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
       res.filtradas++;
       continue;
     }
-    if (!passaNosFiltros(titulo, preco, marca)) {
+    if (!passaNosFiltros(titulo, preco, marca) || (achadaPorPalavra.has(n) && !valeAPena(n))) {
       res.filtradas++;
       continue;
     }
 
     const hashDedup = `shopee:${n.itemId}`;
-    if (jaExisteRecente(hashDedup, titulo, n.productLink)) {
+    if (jaExisteRecente(hashDedup, titulo, n.productLink, { origem: fonte.nome, preco })) {
       res.duplicadas++;
       continue;
     }
+    // O que nao coube continua no catalogo e entra numa proxima
+    if (res.novas >= cabem) continue;
     const liberar = reservarDedup(hashDedup, titulo);
     try {
       insertStmt.run(

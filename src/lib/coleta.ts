@@ -24,6 +24,8 @@ function banco() {
       CREATE TABLE IF NOT EXISTS fontes_sites (site TEXT PRIMARY KEY, erro TEXT NOT NULL, bloqueou INTEGER NOT NULL, falhas INTEGER NOT NULL, ate TEXT NOT NULL);
       CREATE TRIGGER IF NOT EXISTS fonte_apagada_sai_da_vez AFTER DELETE ON fontes BEGIN DELETE FROM fontes_vez WHERE fonte_id = OLD.id; END;
     `);
+    // O que veio na ultima leitura: sem isso, fonte que so traz repetida parece igual a fonte quebrada
+    if (!(db.prepare("PRAGMA table_info(fontes_vez)").all() as Array<{ name: string }>).some((c) => c.name === "ultima")) db.exec("ALTER TABLE fontes_vez ADD COLUMN ultima TEXT NOT NULL DEFAULT ''");
     pronta = db;
   }
   return db;
@@ -77,6 +79,7 @@ async function coletarUma(f: Fonte): Promise<ResultadoColeta> {
   }
   db.prepare("DELETE FROM fontes_sites WHERE site = ?").run(site);
   vez(daqui(intervaloMs(site, lerBuscaMin())), "", 0);
+  db.prepare("UPDATE fontes_vez SET ultima = ? WHERE fonte_id = ?").run(JSON.stringify({ lidas: r.lidas, novas: r.novas, repetidas: r.duplicadas, fora: r.filtradas, aviso: r.aviso }), f.id);
   guardou();
   return r;
 }
@@ -101,8 +104,16 @@ export async function buscarAgora() {
   return { novas: resultados.reduce((t, r) => t + r.novas, 0), fontes: n, parados: sitesParados().filter((s) => Date.parse(s.ate) > Date.now()).map((s) => s.site) };
 }
 
+export interface UltimaLeitura {
+  lidas: number;
+  novas: number;
+  repetidas: number;
+  fora: number;
+  aviso?: string;
+}
+
 /** O que a tela Fontes mostra: quem parou, por que e quando tenta de novo. */
-export function comoEstaoAsFontes(): { sites: Array<{ site: string; erro: string; volta_em: string; fontes: number }>; fontes: Record<string, { erro: string; volta_em: string }> } {
+export function comoEstaoAsFontes(): { sites: Array<{ site: string; erro: string; volta_em: string; fontes: number }>; fontes: Record<string, { erro: string; volta_em: string }>; ultimas: Record<string, UltimaLeitura> } {
   const db = banco();
   const urls = (db.prepare("SELECT url FROM fontes WHERE tipo = 'rss' AND ativa = 1").all() as Array<{ url: string }>).map((f) => siteDaFonte(f.url));
   const vezes = db
@@ -113,5 +124,6 @@ export function comoEstaoAsFontes(): { sites: Array<{ site: string; erro: string
       .map((s) => ({ site: s.site, erro: s.erro, volta_em: s.ate, fontes: urls.filter((u) => u === s.site).length }))
       .filter((s) => s.fontes > 0),
     fontes: Object.fromEntries(vezes.map((v) => [v.fonte_id, { erro: v.erro, volta_em: v.proxima_em }])),
+    ultimas: Object.fromEntries((db.prepare("SELECT fonte_id, ultima FROM fontes_vez WHERE ultima != ''").all() as Array<{ fonte_id: string; ultima: string }>).map((v) => [v.fonte_id, JSON.parse(v.ultima) as UltimaLeitura])),
   };
 }

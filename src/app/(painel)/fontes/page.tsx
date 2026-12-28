@@ -78,7 +78,7 @@ const CATALOGOS = {
 
 export default function FontesPage() {
   const [fontes, setFontes] = useState<Fonte[]>([]);
-  const [paradas, setParadas] = useState<Paradas>({ sites: [], fontes: {} });
+  const [paradas, setParadas] = useState<Paradas>({ sites: [], fontes: {}, ultimas: {} });
   const [buscaMin, setBuscaMin] = useState(0);
   const [waEstado, setWaEstado] = useState<string>("desconectado");
   const [grupos, setGrupos] = useState<GrupoWa[]>([]);
@@ -226,6 +226,17 @@ export default function FontesPage() {
     const f = daUrl(url);
     const p = f && paradas.fontes[f.id];
     return p && <span className="text-erro">{`${p.erro} Tento de novo: ${volta(p.volta_em)}.`}</span>;
+  };
+
+  /** "Li 170: 6 novas, 150 repetidas", com a hora. */
+  const ultimaDe = (url: string) => {
+    const f = daUrl(url);
+    const u = f && f.ativa === 1 && paradas.ultimas[f.id];
+    if (!u) return undefined;
+    // Só a Shopee tem limite por rodada: o resto continua no catálogo e volta a ser lido
+    const depois = url === CATALOGOS.shopee.url ? u.lidas - u.novas - u.repetidas - u.fora : 0;
+    const hora = f.ultima_coleta ? new Date(f.ultima_coleta).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+    return `${hora ? `Às ${hora}, li` : "Li"} ${u.lidas}: ${u.novas} ${u.novas === 1 ? "nova" : "novas"}, ${u.repetidas} ${u.repetidas === 1 ? "repetida" : "repetidas"}, ${u.fora} fora do filtro${depois > 0 ? `, ${depois} para as próximas` : ""}${u.aviso ? `. ${u.aviso}` : ""}`;
   };
 
   async function mudarRitmo(busca_min: number) {
@@ -472,7 +483,7 @@ export default function FontesPage() {
                     <li key={item.url} className="is-junto">
                       <span className="min-w-0">
                         <b>{item.nome.replace(/^.*? · /, "")}</b>
-                        <small>{erroDe(item.url) ?? item.nome.split(" · ")[0]}</small>
+                        <small>{erroDe(item.url) ?? ultimaDe(item.url) ?? item.nome.split(" · ")[0]}</small>
                       </span>
                       <Chave ligada={daUrl(item.url)?.ativa === 1} rotulo={item.nome} disabled={mexendo === item.url} onClick={() => alternarFonte(item.nome, item.url)} />
                     </li>
@@ -497,7 +508,7 @@ export default function FontesPage() {
                     <li key={f.id} className="is-junto">
                       <span className="min-w-0">
                         <b className="block truncate">{f.nome}</b>
-                        <small className="truncate">{erroDe(f.url) ?? f.url.replace(/^https?:\/\//, "")}</small>
+                        <small className="truncate">{erroDe(f.url) ?? ultimaDe(f.url) ?? f.url.replace(/^https?:\/\//, "")}</small>
                       </span>
                       <span className="linhas-fim">
                         <button type="button" onClick={() => removerFonte(f.id)} className="is-perigo">
@@ -523,7 +534,7 @@ export default function FontesPage() {
                       </span>
                       <span>
                         <b>{api.nome}</b>
-                        <small>{api.lojas}</small>
+                        <small>{(api.id === "shopee" || api.id === "mercadolivre") ? (erroDe(CATALOGOS[api.id].url) ?? ultimaDe(CATALOGOS[api.id].url) ?? api.lojas) : api.lojas}</small>
                       </span>
                     </span>
                     <span className="linhas-fim">
