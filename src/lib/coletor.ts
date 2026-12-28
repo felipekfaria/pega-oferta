@@ -908,13 +908,6 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
   const db = getDb();
   const res: ResultadoColeta = { fonte_id: fonte.id, fonte_nome: fonte.nome, lidas: 0, novas: 0, duplicadas: 0, filtradas: 0 };
 
-  // O coletor geral roda a cada 20s pra todas as fontes, mas aqui cada chamada traz 150 itens:
-  // a cada 20s isso inunda a fila so de Shopee. Respeita o intervalo_min da propria fonte.
-  if (fonte.ultima_coleta) {
-    const minutosDesde = (Date.now() - new Date(fonte.ultima_coleta).getTime()) / 60_000;
-    if (minutosDesde < (fonte.intervalo_min || 20)) return res;
-  }
-
   // A primeira versao buscava so 30 itens. Depois da carga inicial, quase todos voltavam como
   // duplicados e a Shopee abastecia a fila muito menos que as outras lojas. A API do Brasil aceita
   // no maximo 50 por pagina; tres aliases trazem 150 itens em uma unica chamada assinada.
@@ -999,22 +992,13 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
     }
   }
 
-  db.prepare(
-    "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
-  ).run(new Date().toISOString(), res.novas, fonte.id);
+  // Ritmo, ultima_coleta e total sao da coleta.ts: marcar aqui tambem travava a fonte e contava em dobro
   return res;
 }
 
 async function coletarMercadoLivreOfertas(fonte: Fonte, marca: Marca): Promise<ResultadoColeta> {
   const db = getDb();
   const res: ResultadoColeta = { fonte_id: fonte.id, fonte_nome: fonte.nome, lidas: 0, novas: 0, duplicadas: 0, filtradas: 0 };
-
-  // Cada chamada traz ate 50 itens: respeita o intervalo_min da propria fonte pra nao inundar a
-  // fila so com ML a cada 20s.
-  if (fonte.ultima_coleta) {
-    const minutosDesde = (Date.now() - new Date(fonte.ultima_coleta).getTime()) / 60_000;
-    if (minutosDesde < (fonte.intervalo_min || 20)) return res;
-  }
 
   let query = "oferta";
   try {
@@ -1087,9 +1071,7 @@ async function coletarMercadoLivreOfertas(fonte: Fonte, marca: Marca): Promise<R
     }
   }
 
-  db.prepare(
-    "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
-  ).run(new Date().toISOString(), res.novas, fonte.id);
+  // Ritmo, ultima_coleta e total sao da coleta.ts: marcar aqui tambem travava a fonte e contava em dobro
   return res;
 }
 
