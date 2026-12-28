@@ -38,9 +38,9 @@ const PAGINAS_DESTAQUE = 18;
 
 /**
  * As buscas da rodada `vez` (0, 1, 2...): os destaques, duas palavras gerais e, se algum grupo so aceita certos
- * nichos, mais uma so para eles. Quando as palavras acabam, muda a ordem, e depois a pagina.
+ * nichos, mais uma so para eles. O que o agente pediu tambem ganha uma. Quando as palavras acabam, muda a ordem, e depois a pagina.
  */
-export function buscasDaRodada(vez: number, nichosDosGrupos: string[] = []): BuscaShopee[] {
+export function buscasDaRodada(vez: number, nichosDosGrupos: string[] = [], pedidas: string[] = []): BuscaShopee[] {
   const palavra = (lista: string[], i: number): BuscaShopee => {
     const volta = Math.floor(i / lista.length);
     return { palavra: lista[i % lista.length], ordem: ([2, 5, 1] as const)[volta % 3], pagina: 1 + (Math.floor(volta / 3) % 3) };
@@ -51,16 +51,11 @@ export function buscasDaRodada(vez: number, nichosDosGrupos: string[] = []): Bus
     palavra(TODAS, vez * 2),
     palavra(TODAS, vez * 2 + 1),
     ...(daCasa.length ? [palavra(daCasa, vez)] : []),
+    ...(pedidas.length ? [palavra(pedidas, vez)] : []),
   ];
 }
 
-/** Se a Shopee recusar a busca por palavra: so destaques, 3 paginas por vez, com os campos de sempre. */
-export function buscasSoDestaques(vez: number): BuscaShopee[] {
-  const primeira = (vez % (PAGINAS_DESTAQUE / 3)) * 3 + 1;
-  return [0, 1, 2].map((i) => ({ palavra: "", ordem: 2, pagina: primeira + i }));
-}
-
-/** Recusa da pergunta em si. Limite de chamadas, rede e chave errada nao melhoram perguntando de novo. */
+/** Uma busca com problema derruba a chamada inteira: ai vale perguntar uma por uma. Limite, rede e chave errada nao melhoram assim. */
 export const recusouABusca = (erro: string) => !/10030|10020|rate|timeout|abort|fetch|network|signature|credential|configurados|respondeu/i.test(erro);
 
 const CAMPOS = "itemId productName price priceDiscountRate imageUrl offerLink productLink shopName";

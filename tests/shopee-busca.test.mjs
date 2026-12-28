@@ -1,7 +1,7 @@
 // Rode com: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buscasDaRodada, buscasSoDestaques, consultaDasBuscas, misturar, recusouABusca, valeAPena } from "../src/lib/shopee-busca.ts";
+import { buscasDaRodada, consultaDasBuscas, misturar, recusouABusca, valeAPena } from "../src/lib/shopee-busca.ts";
 
 test("cada rodada busca coisa diferente e nao se repete por dias", () => {
   const vistas = new Set();
@@ -34,9 +34,13 @@ test("achada por palavra precisa de desconto e boa avaliacao", () => {
   assert.equal(valeAPena({ priceDiscountRate: 40 }), true);
 });
 
-test("so refaz a pergunta quando a recusa e da pergunta", () => {
+test("so pergunta uma por uma quando o erro e de alguma busca", () => {
   assert.equal(recusouABusca("error [11001]: Params Error"), true);
+  assert.equal(recusouABusca("error [10000]: System Error"), true);
   assert.equal(recusouABusca("error [10030]: Rate limit exceeded"), false);
   assert.equal(recusouABusca("Shopee respondeu 502."), false);
-  assert.doesNotMatch(consultaDasBuscas(buscasSoDestaques(1)), /keyword|sortType|ratingStar/);
+});
+
+test("o que o agente pediu entra em toda rodada", () => {
+  for (const v of [0, 7, 90]) assert.equal(buscasDaRodada(v, [], ["cama elastica"]).at(-1).palavra, "cama elastica");
 });

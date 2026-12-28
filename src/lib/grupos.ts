@@ -14,7 +14,6 @@ import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 import { guardarBotAntigo, lerRegrasTelegram } from "./telegram";
 import { detectarLoja, ehLojaOficial, linkDeLojaOficial, type LojaOficial } from "./afiliado";
 import { formatarMensagemOferta } from "./parser";
-import { notaOferta } from "./nota-oferta";
 import { selecionarFilaComDiversidade, type OfertaFilaDiversa } from "./diversidade-lojas";
 
 /** manual: a fila do grupo enche sozinha e voce manda. auto: manda sozinho no ritmo do grupo. */
@@ -167,6 +166,11 @@ export function getDbGrupos() {
       BEGIN DELETE FROM grupo_esteira WHERE oferta_id = OLD.id; END;
     CREATE INDEX IF NOT EXISTS idx_ofertas_sem_nicho ON ofertas(id) WHERE nichos IS NULL;
   `);
+  try {
+    db.exec("ALTER TABLE grupo_esteira ADD COLUMN na_frente TEXT NOT NULL DEFAULT ''");
+  } catch {
+    /* coluna ja existe */
+  }
   // Regra de link oficial ficou mais rigorosa: revisa uma vez o que estava na fila (o que voce mexeu na mao fica)
   if (!db.prepare("SELECT 1 FROM configuracoes WHERE chave = 'esteira_regra_link_v2'").get()) {
     db.exec("DELETE FROM grupo_esteira WHERE status = 'fila' AND manual = 0");
@@ -348,7 +352,7 @@ export function atualizarAgenteUltimoEnvio(jid: string) {
   getDbGrupos().prepare("UPDATE grupos_auto SET agente_ultimo_envio = ? WHERE jid = ?").run(new Date().toISOString(), jid);
 }
 
-function grupoPorJid(jid: string): GrupoAuto | null {
+export function grupoPorJid(jid: string): GrupoAuto | null {
   const l = getDbGrupos().prepare("SELECT * FROM grupos_auto WHERE jid = ?").get(jid) as unknown as LinhaGrupo | undefined;
   return l ? paraGrupo(l) : null;
 }
@@ -596,7 +600,7 @@ function deUmaVez(db: ReturnType<typeof getDbV4>, quantas: number, gravar: () =>
   }
 }
 
-interface OfertaTriagem {
+export interface OfertaTriagem {
   id: string;
   titulo: string;
   loja: string;
@@ -902,16 +906,18 @@ export function esteiraDoGrupo(jid: string, limite = 200) {
   const filaIntercalada = () => {
     const bruta = listar("fila", "o.criado_em DESC", 100_000);
     const porOferta = new Map(bruta.map((i) => [i.oferta_id, i]));
-    const comNota: OfertaFilaDiversa[] = bruta.map((i) => ({
+    const frente = (db.prepare("SELECT oferta_id FROM grupo_esteira WHERE jid = ? AND status = 'fila' AND na_frente != '' ORDER BY na_frente").all(jid) as Array<{ oferta_id: string }>).map((l) => l.oferta_id);
+    const notaDe = abrirNotas();
+    const comNota: OfertaFilaDiversa[] = bruta.filter((i) => !frente.includes(i.oferta_id)).map((i) => ({
       oferta_id: i.oferta_id,
       loja: i.loja,
       criado_em: i.criado_em,
-      nota: notaOferta(i).nota,
+      nota: notaDe({ ...i, id: i.oferta_id }).nota,
     }));
     const ordem = ehDestinoRede(jid)
-      ? bruta.map((i) => i.oferta_id)
+      ? comNota.map((i) => i.oferta_id)
       : selecionarFilaComDiversidade(comNota, enviadosHojePorLoja(jid), comNota.length);
-    return ordem
+    return [...frente, ...ordem]
       .map((id) => porOferta.get(id))
       .filter((i): i is ItemEsteira => Boolean(i))
       .slice(0, limite);
@@ -931,9 +937,29 @@ export function moverNaEsteira(jid: string, ofertaId: string, para: "fila" | "de
       `INSERT INTO grupo_esteira (jid, oferta_id, status, motivo, manual, criado_em, atualizado_em)
        VALUES (?, ?, ?, ?, 1, ?, ?)
        ON CONFLICT(jid, oferta_id) DO UPDATE SET status = excluded.status, motivo = excluded.motivo,
-         manual = 1, atualizado_em = excluded.atualizado_em`
+         manual = 1, na_frente = '', atualizado_em = excluded.atualizado_em`
     )
     .run(jid, ofertaId, para, para === "descartada" ? `Descartada por ${quem}` : "", new Date().toISOString(), new Date().toISOString());
+}
+
+export const MAX_NA_FRENTE = 5;
+
+/** Passa uma oferta que ja esta na fila para a frente (a primeira que passou sai primeiro) ou devolve ao lugar dela. */
+export function porNaFrente(jid: string, ofertaId: string, sim: boolean): "ok" | "cheio" | "fora da fila" {
+  const db = getDbGrupos();
+  const linha = db.prepare("SELECT na_frente FROM grupo_esteira WHERE jid = ? AND oferta_id = ? AND status = 'fila'").get(jid, ofertaId) as { na_frente: string } | undefined;
+  if (!linha) return "fora da fila";
+  if (Boolean(linha.na_frente) === sim) return "ok";
+  const quantas = (db.prepare("SELECT COUNT(*) AS n FROM grupo_esteira WHERE jid = ? AND status = 'fila' AND na_frente != ''").get(jid) as { n: number }).n;
+  if (sim && quantas >= MAX_NA_FRENTE) return "cheio";
+  db.prepare("UPDATE grupo_esteira SET na_frente = ? WHERE jid = ? AND oferta_id = ?").run(sim ? new Date().toISOString() : "", jid, ofertaId);
+  return "ok";
+}
+
+/** A fila na ordem em que vai sair sozinha. */
+export function filaNaOrdem(jid: string, quantas: number): string[] {
+  triarTodos();
+  return proximasDaFila(jid, limiteDaIdade(), quantas, oQueEstaSeguro().lojas, true);
 }
 
 /** A trava so pediu pra esperar o intervalo entre envios: tenta de novo na proxima volta do relogio. */
@@ -1031,36 +1057,39 @@ function proximasDaFila(jid: string, desde: string, quantas: number, seguras: st
   const pelaNota = escolhe || ehDestinoRede(jid);
   const fila = getDbGrupos()
     .prepare(
-      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.criado_em,
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.criado_em, x.na_frente,
          (SELECT COUNT(*) FROM envios e WHERE e.oferta_id = o.id AND e.destino = x.jid AND e.status = 'erro') AS falhas
        FROM grupo_esteira x JOIN ofertas o ON o.id = x.oferta_id
-       WHERE x.jid = ? AND x.status = 'fila' AND o.status != 'descartada' AND o.criado_em >= ?${foraAs(seguras)}
-       ORDER BY falhas, o.criado_em DESC LIMIT ?`
+       WHERE x.jid = ? AND x.status = 'fila' AND o.status != 'descartada' AND o.criado_em >= ?${foraAs(seguras)}${sozinho ? ` AND ${PASSOU_NA_QUEBRA}` : ""}
+       ORDER BY falhas, x.na_frente = '', o.criado_em DESC LIMIT 1000`
     )
-    .all(jid, desde, ...seguras, pelaNota ? 300 : quantas) as unknown as Array<OfertaComNota & { criado_em: string; falhas: number }>;
+    .all(jid, desde, ...seguras) as unknown as Array<OfertaComNota & { criado_em: string; falhas: number; na_frente: string }>;
+  const notaDe = abrirNotas();
+  const frente = fila.filter((o) => o.na_frente && !o.falhas).sort((a, b) => a.na_frente.localeCompare(b.na_frente)).map((o) => o.id);
   if (!pelaNota) {
     // As que ja falharam ficam de fora da intercalacao (nao podem furar fila de novo) e saem por ultimo, na ordem antiga
-    const semFalha = fila.filter((o) => !o.falhas);
+    const semFalha = fila.filter((o) => !o.falhas && !o.na_frente);
     const comFalha = fila.filter((o) => o.falhas);
     const comNota: OfertaFilaDiversa[] = semFalha.map((o) => ({
       oferta_id: o.id,
       loja: o.loja,
       criado_em: o.criado_em,
-      nota: notaOferta(o).nota,
+      nota: notaDe(o).nota,
     }));
-    const intercaladas = selecionarFilaComDiversidade(comNota, enviadosHojePorLoja(jid), quantas);
-    if (intercaladas.length >= quantas) return intercaladas;
+    // Todas concorrem, e nao so as mais novas: senao a boa espera ate vencer
+    const intercaladas = [...frente, ...selecionarFilaComDiversidade(comNota, enviadosHojePorLoja(jid), quantas)];
+    if (intercaladas.length >= quantas) return intercaladas.slice(0, quantas);
     return [...intercaladas, ...comFalha.map((o) => o.id)].slice(0, quantas);
   }
-  const notaDe = abrirNotas();
   const semIa = !iaLigada();
   const cansou = new Date(Date.now() - ESPERA_DA_IA).toISOString();
-  return fila
+  const resto = fila
+    .filter((o) => !o.na_frente || o.falhas)
     .map((o) => ({ ...o, ...notaDe(o) }))
     .filter((o) => !escolhe || (o.nota >= corte && (o.destinos ? o.destinos.includes(jid) : semIa || o.criado_em < cansou)))
     .sort((a, b) => a.falhas - b.falhas || b.nota - a.nota || b.criado_em.localeCompare(a.criado_em))
-    .slice(0, quantas)
     .map((o) => o.id);
+  return [...frente, ...resto].slice(0, quantas);
 }
 
 /** Manda agora: uma oferta especifica ou as proximas N da fila do grupo. */

@@ -1,7 +1,8 @@
 import { lerCuradoria, salvarCuradoria } from "./curadoria";
 import { gerarId } from "./db";
-import { atualizarGrupo, getDbGrupos, type GrupoAuto } from "./grupos";
+import { atualizarGrupo, getDbGrupos, porNaFrente, type GrupoAuto } from "./grupos";
 import { soltar } from "./pausas";
+import { esquecerPalavra } from "./shopee-pedidas";
 
 // O que foi feito por voce: a IA, o piloto e os agentes ligados pela API. Cada linha diz quem, o que e por que, e guarda como voltar.
 
@@ -10,9 +11,11 @@ type Linha = { jid: string; oferta_id: string; status: string | null; motivo: st
 export interface Volta {
   esteira?: Linha[];
   corte?: number;
-  grupo?: { jid: string; antes: Partial<Pick<GrupoAuto, "desconto_min" | "intervalo_envio_min">> };
+  grupo?: { jid: string; antes: Partial<Pick<GrupoAuto, "desconto_min" | "intervalo_envio_min" | "preco_min" | "preco_max">> };
   fonte?: string;
   pausa?: string;
+  frente?: { jid: string; oferta_id: string; antes: boolean };
+  palavra?: string;
 }
 export interface Anotacao {
   quem: string;
@@ -108,6 +111,8 @@ export function desfazer(id: string): { ok: boolean; detalhe: string } {
   if (v.grupo) atualizarGrupo(v.grupo.jid, v.grupo.antes);
   if (v.fonte) db.prepare("UPDATE fontes SET ativa = 1 WHERE id = ?").run(v.fonte);
   if (v.pausa) soltar(v.pausa);
+  if (v.frente) porNaFrente(v.frente.jid, v.frente.oferta_id, v.frente.antes);
+  if (v.palavra) esquecerPalavra(v.palavra);
   db.prepare("UPDATE diario SET estado = 'desfeito' WHERE id = ?").run(id);
   return { ok: true, detalhe: saiu ? `Desfeito, menos ${saiu === 1 ? "1 que já saiu" : `${saiu} que já saíram`}.` : "Desfeito." };
 }

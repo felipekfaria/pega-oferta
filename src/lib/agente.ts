@@ -1,65 +1,27 @@
-import type { Nivel } from "./api-tokens";
 import { gerarArteStory, lerModeloArte, validarModelo } from "./arte-story";
 import { REDES_BUFFER } from "./buffer";
 import { CANAIS, canalDoDestino, canalValido, PREFIXO_BUFFER, type Canal } from "./canais";
 import { criarOferta } from "./criar-oferta";
 import { abrirNotas, fichaDa } from "./curadoria";
-import type { Oferta } from "./db";
 import { getDbV3 } from "./db-v3";
-import { anotar, desfazer, getDbDiario, lerDiario, retratoDaEsteira } from "./diario";
+import { anotar, desfazer, getDbDiario, lerDiario } from "./diario";
 import { emModoTeste } from "./disparador";
+import { alvosDa, CANAL, ErroAgente, ID, ImagemAgente, numero, pegar, PORQUE, presa, texto, type Ferramenta } from "./agente-base";
+import { agirNaFila, DESTINO, FERRAMENTAS_DA_FILA } from "./agente-filas";
 import { destinosDaOferta, destinosDoFunil } from "./funil";
-import { enviarDoGrupo, listarGrupos, listarOfertasSuspeitas, moverNaEsteira, revisarOfertaSuspeita } from "./grupos";
+import { enviarDoGrupo, listarGrupos, listarOfertasSuspeitas, revisarOfertaSuspeita } from "./grupos";
 import { lerOfertas, saidasDaOferta, type FiltroEstado, type OrdemOfertas } from "./ofertas-tela";
 import { oQueEstaSeguro, segurar } from "./pausas";
-import { lerLista } from "./quebra";
 import { vendasDesde } from "./rastreio";
 import { numerosDesde, numerosDeHoje, oQueArrumar } from "./saude";
-import type { Motivo } from "./veredito";
 
 // O que um agente de fora (Claude, ChatGPT, Grok, n8n) pode fazer no painel. Ele nunca passa por cima de voce: nao libera oferta com
 // problema de preco, nao solta o que voce segurou e nao escreve texto livre para ninguem.
 
-interface Ferramenta {
-  nome: string;
-  nivel: Nivel;
-  descricao: string;
-  campos?: Record<string, { type: "string" | "integer"; description: string; enum?: string[] }>;
-  obrigatorios?: string[];
-  fazer: (a: Record<string, unknown>, quem: string) => unknown;
-}
-/** Pedido que nao da para atender. O agente recebe o motivo e pode tentar outra coisa. */
-export class ErroAgente extends Error {}
-/** Resposta com imagem: vai como imagem de verdade, e nao como um texto enorme em base64. */
-export class ImagemAgente {
-  constructor(
-    readonly dados: Record<string, unknown>,
-    readonly jpeg: Buffer
-  ) {}
-}
-
-const texto = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-const numero = (v: unknown, padrao: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(Number(v)) || padrao));
-const IDS_CANAIS = CANAIS.map((c) => c.id);
-const CANAL = { type: "string" as const, description: "Só este canal. Vazio: todos.", enum: IDS_CANAIS as string[] };
-const ID = { type: "string" as const, description: "O id da oferta, que vem em procurar_ofertas." };
-const PORQUE = { type: "string" as const, description: "Por que você está fazendo isso, em uma frase. Aparece no diário da pessoa." };
-
-function pegar(id: unknown): Oferta {
-  const o = getDbDiario().prepare("SELECT * FROM ofertas WHERE id = ? AND exemplo = 0 AND status != 'descartada'").get(texto(id)) as unknown as Oferta | undefined;
-  if (!o) throw new ErroAgente("Não achei essa oferta, ou ela já venceu.");
-  return o;
-}
-/** O que falta para a oferta poder andar. "" = pode. So a pessoa libera o que a Sala de quebra segurou. */
-function presa(o: Oferta): string {
-  const q = getDbDiario().prepare("SELECT passa, motivos FROM quebra WHERE oferta_id = ?").get(o.id) as { passa: number | null; motivos: string } | undefined;
-  if (!q || q.passa === 1) return "";
-  if (q.passa === null) return "O preço ainda está sendo conferido. Tente de novo em um minuto.";
-  return `A Sala de quebra segurou: ${lerLista<Motivo>(q.motivos)[0]?.texto || "preço sem confirmar"}. Só a pessoa libera, no painel.`;
-}
-const alvosDa = (o: Oferta, canal?: Canal) => destinosDaOferta(o.id).filter((d) => (!canal || canalDoDestino(d.jid) === canal) && d.status !== "enviada");
+export { ErroAgente, ImagemAgente };
 
 export const FERRAMENTAS: Ferramenta[] = [
+  ...FERRAMENTAS_DA_FILA,
   {
     nome: "resumo",
     nivel: "ler",
@@ -158,18 +120,20 @@ export const FERRAMENTAS: Ferramenta[] = [
   {
     nome: "por_na_fila",
     nivel: "fila",
-    descricao: "Põe a oferta na fila dos destinos. Ela sai quando chegar a vez, nos destinos que saem sozinhos.",
-    campos: { id: ID, canal: CANAL, porque: PORQUE },
+    descricao:
+      "Põe a oferta na fila. Com destino, só naquele grupo ou perfil, mesmo que o painel ache que ela é de outro nicho: confira antes se o produto é mesmo do assunto do grupo. " +
+      "Sem destino, só entra onde combina com as regras. Desconto, preço e lojas de cada destino valem sempre. Para sair logo, chame depois passar_na_frente.",
+    campos: { id: ID, destino: DESTINO, canal: CANAL, porque: PORQUE },
     obrigatorios: ["id", "porque"],
-    fazer: (a, quem) => mexer(a, quem, "fila"),
+    fazer: (a, quem) => agirNaFila(a, quem, "fila"),
   },
   {
     nome: "tirar_da_fila",
     nivel: "fila",
-    descricao: "Tira a oferta da fila dos destinos. A pessoa pode desfazer no diário.",
-    campos: { id: ID, canal: CANAL, porque: PORQUE },
+    descricao: "Tira a oferta da fila de um destino, de um canal ou de todos. A pessoa pode desfazer no diário.",
+    campos: { id: ID, destino: DESTINO, canal: CANAL, porque: PORQUE },
     obrigatorios: ["id", "porque"],
-    fazer: (a, quem) => mexer(a, quem, "descartada"),
+    fazer: (a, quem) => agirNaFila(a, quem, "descartada"),
   },
   {
     nome: "segurar",
@@ -290,17 +254,3 @@ export const FERRAMENTAS: Ferramenta[] = [
     },
   },
 ];
-
-function mexer(a: Record<string, unknown>, quem: string, para: "fila" | "descartada") {
-  const o = pegar(a.id);
-  const motivo = para === "fila" ? presa(o) : "";
-  if (motivo) throw new ErroAgente(motivo);
-  if (a.canal && !canalValido(a.canal)) throw new ErroAgente("Esse canal não existe.");
-  const alvos = alvosDa(o, canalValido(a.canal)).filter((d) => (para === "fila" ? d.status !== "fila" : d.status === "fila"));
-  if (!alvos.length) return { ok: true, detalhe: para === "fila" ? "Já estava na fila ou já saiu." : "Não estava em nenhuma fila." };
-  const antes = retratoDaEsteira([o.id], alvos.map((d) => d.jid));
-  for (const d of alvos) moverNaEsteira(d.jid, o.id, para, quem);
-  const onde = alvos.map((d) => d.nome).join(", ");
-  anotar({ quem, fez: para === "fila" ? `Pôs ${o.titulo} na fila de ${onde}` : `Tirou ${o.titulo} da fila de ${onde}`, porque: texto(a.porque, 300), ofertaId: o.id, volta: { esteira: antes } });
-  return { ok: true, destinos: alvos.map((d) => d.nome) };
-}

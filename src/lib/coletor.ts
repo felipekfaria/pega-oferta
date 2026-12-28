@@ -22,7 +22,8 @@ import { registrarPrecoHistorico } from "./db-v3";
 import { anotarRepetida } from "./quebra";
 import { fetchSeguro } from "./rede-segura";
 import { consultaShopee, finalizarLinkAfiliado } from "./shopee-api";
-import { buscasDaRodada, buscasSoDestaques, consultaDasBuscas, MAX_NA_FILA, misturar, NOVAS_POR_RODADA, recusouABusca, valeAPena, type BuscaShopee } from "./shopee-busca";
+import { palavrasPedidas } from "./shopee-pedidas";
+import { buscasDaRodada, consultaDasBuscas, MAX_NA_FILA, misturar, NOVAS_POR_RODADA, recusouABusca, valeAPena, type BuscaShopee } from "./shopee-busca";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
 import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram } from "./telegram-publico";
 import { buscarItensMercadoLivre, type MLItemBusca } from "./mercadolivre-api";
@@ -925,12 +926,22 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
   const nichosDosGrupos = lerSeguro<{ nichos: string }>("SELECT nichos FROM grupos_auto WHERE ativo = 1 AND modo = 'auto' AND nichos != ''").flatMap((g) => g.nichos.split(",").filter(Boolean));
   const vez = Math.floor(Date.now() / (15 * 60_000));
   const buscar = (b: BuscaShopee[]) => consultaShopee<Record<string, ShopeeOfferPage | undefined>>(consultaDasBuscas(b));
-  let buscas = buscasDaRodada(vez, nichosDosGrupos);
+  let buscas = buscasDaRodada(vez, nichosDosGrupos, palavrasPedidas().map((p) => p.palavra));
   let r = await buscar(buscas);
   if (!r.ok && recusouABusca(r.erro)) {
-    res.aviso = `Só destaques, a Shopee recusou a busca por palavra: ${r.erro}`;
-    buscas = buscasSoDestaques(vez);
-    r = await buscar(buscas);
+    const boas: BuscaShopee[] = [];
+    const data: Record<string, ShopeeOfferPage | undefined> = {};
+    const falhou: string[] = [];
+    for (const b of buscas) {
+      const uma = await buscar([b]);
+      if (uma.ok) data[`b${boas.push(b) - 1}`] = uma.data.b0;
+      else falhou.push(b.palavra || "destaques");
+    }
+    if (boas.length) {
+      if (falhou.length) res.aviso = `A Shopee não respondeu: ${falhou.join(", ")}`;
+      buscas = boas;
+      r = { ok: true, data };
+    }
   }
   if (!r.ok) {
     res.erro = r.erro;
