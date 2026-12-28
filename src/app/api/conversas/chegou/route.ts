@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { lerCorpo } from "@/lib/corpo";
 import { receberMensagem, receberMudanca, receberPresenca, type EventoZap } from "@/lib/conversas";
+import { responderLinkDeProduto } from "@/lib/converter-link-privado";
 import { ehChamadaInterna } from "@/lib/segredo-interno";
 import { atenderQuemChamou } from "@/lib/responder-sozinho";
 import { atenderDono, ehDoDono } from "@/lib/zap-dono";
@@ -11,6 +12,7 @@ export const dynamic = "force-dynamic";
 async function atender(e: EventoZap) {
   const dono = ehDoDono(e);
   if (dono && (await atenderDono(e))) return;
+  if (await responderLinkDeProduto(e)) return;
   await atenderQuemChamou(e, dono);
 }
 
