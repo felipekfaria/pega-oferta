@@ -4,7 +4,17 @@ export interface OfertaFilaDiversa {
   criado_em: string;
   /** Nota 0-100 (ver nota-oferta.ts): oferta muito boa pode furar a fila da própria loja. */
   nota: number;
+  /** 0 = passaram na frente, 1 = normal (padrão), 2 = já falhou aqui e fica por último. */
+  vez?: 0 | 1 | 2;
 }
+
+/** Quantas ofertas da mesma loja podem sair em seguida num destino. */
+export const MAX_SEGUIDAS = 2;
+/** Quantos envios recentes contam para equilibrar as lojas. */
+export const ENVIOS_QUE_CONTAM = 6;
+
+/** Mandar mais uma dessa loja passaria do limite? `ultimas` vai da mais antiga para a mais nova. */
+export const seriaDemais = (loja: string, ultimas: string[]) => ultimas.length >= MAX_SEGUIDAS && ultimas.slice(-MAX_SEGUIDAS).every((l) => l === loja);
 
 /** Quanto uma nota alta "desconta" da contagem da loja, pra furar a fila quando a oferta é muito boa. */
 function bonusDaNota(nota: number): number {
@@ -14,41 +24,34 @@ function bonusDaNota(nota: number): number {
 }
 
 /**
- * Equilibra as lojas que o grupo aceitou sem criar uma cota fixa: escolhe primeiro a loja que
- * menos apareceu hoje e, em caso de empate, a oferta mais nova. Ofertas muito boas (nota alta)
- * ganham um bônus que deixa elas furarem um pouco a fila da própria loja, sem quebrar o
- * intercalamento geral. Se uma loja ficar sem oferta valida, as demais continuam saindo normalmente.
+ * A ordem de saída. Nunca mais de duas seguidas da mesma loja, enquanto houver outra na fila: vale também para quem passou
+ * na frente. Dentro disso, escolhe a loja que menos apareceu nos últimos envios e, no empate, a melhor nota e a mais nova.
+ * Conta os últimos envios, e não o dia: contando o dia, a loja que ficou para trás mandava várias seguidas para alcançar.
+ * Com naOrdem, respeita a ordem em que a fila veio (nas redes ela já vem pela nota).
  */
-export function selecionarFilaComDiversidade(
-  fila: OfertaFilaDiversa[],
-  enviadosHoje: Readonly<Record<string, number>>,
-  quantidade: number
-): string[] {
+export function selecionarFilaComDiversidade(fila: OfertaFilaDiversa[], ultimas: string[], quantidade: number, naOrdem = false): string[] {
   const restantes = [...fila];
-  const contagem = new Map(Object.entries(enviadosHoje).map(([loja, total]) => [loja, Number(total) || 0]));
+  const lojas = [...ultimas];
   const ids: string[] = [];
-
-  const custo = (o: OfertaFilaDiversa) => (contagem.get(o.loja) || 0) - bonusDaNota(o.nota);
-
   while (ids.length < quantidade && restantes.length) {
+    const recentes = lojas.slice(-ENVIOS_QUE_CONTAM);
+    const chave = (o: OfertaFilaDiversa) => [
+      Number(seriaDemais(o.loja, lojas)),
+      o.vez ?? 1,
+      naOrdem || (o.vez ?? 1) !== 1 ? 0 : recentes.filter((l) => l === o.loja).length - bonusDaNota(o.nota),
+    ];
+    const antes = (a: OfertaFilaDiversa, b: OfertaFilaDiversa) => {
+      const [x, y] = [chave(a), chave(b)];
+      const i = x.findIndex((v, k) => v !== y[k]);
+      if (i >= 0) return x[i] < y[i];
+      if (naOrdem || (a.vez ?? 1) !== 1) return false;
+      return a.nota > b.nota || (a.nota === b.nota && a.criado_em > b.criado_em);
+    };
     let melhor = 0;
-    for (let i = 1; i < restantes.length; i++) {
-      const atual = restantes[i];
-      const escolhido = restantes[melhor];
-      const custoAtual = custo(atual);
-      const custoEscolhido = custo(escolhido);
-      if (
-        custoAtual < custoEscolhido ||
-        (custoAtual === custoEscolhido &&
-          (atual.nota > escolhido.nota || (atual.nota === escolhido.nota && atual.criado_em > escolhido.criado_em)))
-      ) {
-        melhor = i;
-      }
-    }
+    for (let i = 1; i < restantes.length; i++) if (antes(restantes[i], restantes[melhor])) melhor = i;
     const [oferta] = restantes.splice(melhor, 1);
     ids.push(oferta.oferta_id);
-    contagem.set(oferta.loja, (contagem.get(oferta.loja) || 0) + 1);
+    lojas.push(oferta.loja);
   }
-
   return ids;
 }

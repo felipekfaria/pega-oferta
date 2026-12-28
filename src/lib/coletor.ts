@@ -23,7 +23,7 @@ import { anotarRepetida } from "./quebra";
 import { fetchSeguro } from "./rede-segura";
 import { consultaShopee, finalizarLinkAfiliado } from "./shopee-api";
 import { palavrasPedidas } from "./shopee-pedidas";
-import { buscasDaRodada, consultaDasBuscas, MAX_NA_FILA, misturar, NOVAS_POR_RODADA, recusouABusca, valeAPena, type BuscaShopee } from "./shopee-busca";
+import { buscasDaRodada, consultaDasBuscas, misturar, NOVAS_POR_BUSCA, NOVAS_POR_RODADA, podeEntrar, recusouABusca, valeAPena, type BuscaShopee } from "./shopee-busca";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
 import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram } from "./telegram-publico";
 import { buscarItensMercadoLivre, type MLItemBusca } from "./mercadolivre-api";
@@ -948,17 +948,19 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
     return res;
   }
   const dados = r.data;
-  const achadaPorPalavra = new Set<ShopeeOfferNode>();
+  const buscaDe = new Map<ShopeeOfferNode, BuscaShopee>();
   const nodes = misturar(
     buscas.map((b, i) => {
       const lista = dados[`b${i}`]?.nodes || [];
-      if (b.palavra) for (const n of lista) achadaPorPalavra.add(n);
+      for (const n of lista) buscaDe.set(n, b);
       return lista;
     })
   );
   res.lidas = nodes.length;
-  const naFila = lerSeguro<{ n: number }>("SELECT COUNT(DISTINCT e.oferta_id) AS n FROM grupo_esteira e JOIN grupos_auto g ON g.jid = e.jid JOIN ofertas o ON o.id = e.oferta_id WHERE e.status = 'fila' AND g.modo = 'auto' AND o.loja = 'shopee'")[0]?.n || 0;
-  const cabem = Math.max(0, Math.min(NOVAS_POR_RODADA, MAX_NA_FILA - naFila));
+  const contarFila = (nicho: string) =>
+    lerSeguro<{ n: number }>(`SELECT COUNT(DISTINCT e.oferta_id) AS n FROM grupo_esteira e JOIN grupos_auto g ON g.jid = e.jid JOIN ofertas o ON o.id = e.oferta_id WHERE e.status = 'fila' AND g.ativo = 1 AND g.modo = 'auto' AND o.loja = 'shopee' AND g.nichos ${nicho}`)[0]?.n || 0;
+  const naFila = { geral: contarFila("= ''"), nicho: contarFila("!= ''") };
+  const novasDe = new Map<BuscaShopee, number>();
 
   const insertStmt = db.prepare(`
     INSERT INTO ofertas (
@@ -979,7 +981,7 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
       res.filtradas++;
       continue;
     }
-    if (!passaNosFiltros(titulo, preco, marca) || (achadaPorPalavra.has(n) && !valeAPena(n))) {
+    if (!passaNosFiltros(titulo, preco, marca) || (buscaDe.get(n)?.palavra && !valeAPena(n))) {
       res.filtradas++;
       continue;
     }
@@ -990,7 +992,8 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
       continue;
     }
     // O que nao coube continua no catalogo e entra numa proxima
-    if (res.novas >= cabem) continue;
+    const busca = buscaDe.get(n)!;
+    if (res.novas >= NOVAS_POR_RODADA || (novasDe.get(busca) || 0) >= NOVAS_POR_BUSCA || !podeEntrar(busca.para, naFila)) continue;
     const liberar = reservarDedup(hashDedup, titulo);
     try {
       insertStmt.run(
@@ -1013,6 +1016,8 @@ async function coletarShopeeOfertas(fonte: Fonte, marca: Marca): Promise<Resulta
       );
       registrarPrecoHistorico(hashDedup, preco);
       res.novas++;
+      novasDe.set(busca, (novasDe.get(busca) || 0) + 1);
+      naFila[busca.para === "nicho" ? "nicho" : "geral"]++;
     } finally {
       liberar();
     }

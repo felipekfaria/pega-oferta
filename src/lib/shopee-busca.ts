@@ -32,6 +32,8 @@ export interface BuscaShopee {
   /** 1 relevancia, 2 mais vendidos, 5 maior comissao. */
   ordem: 1 | 2 | 5;
   pagina: number;
+  /** Para quem e: grupos de todos os assuntos, grupos de nicho ou o que o agente pediu. */
+  para?: "geral" | "nicho" | "pedida";
 }
 
 const PAGINAS_DESTAQUE = 18;
@@ -50,8 +52,8 @@ export function buscasDaRodada(vez: number, nichosDosGrupos: string[] = [], pedi
     { palavra: "", ordem: 2, pagina: 1 + (vez % PAGINAS_DESTAQUE) },
     palavra(TODAS, vez * 2),
     palavra(TODAS, vez * 2 + 1),
-    ...(daCasa.length ? [palavra(daCasa, vez)] : []),
-    ...(pedidas.length ? [palavra(pedidas, vez)] : []),
+    ...(daCasa.length ? [{ ...palavra(daCasa, vez), para: "nicho" as const }] : []),
+    ...(pedidas.length ? [{ ...palavra(pedidas, vez), para: "pedida" as const }] : []),
   ];
 }
 
@@ -91,4 +93,12 @@ export const valeAPena = (n: { priceDiscountRate?: number | string; ratingStar?:
 
 /** Por rodada de 15 min, e quanto pode ficar esperando na fila: a Shopee nao pode tomar o lugar das outras lojas. */
 export const NOVAS_POR_RODADA = 6;
-export const MAX_NA_FILA = 40;
+export const MAX_NA_FILA = 15;
+/** De cada busca, para nao chegar tudo do mesmo assunto. */
+export const NOVAS_POR_BUSCA = 2;
+/** Grupo de nicho tem a conta dele: a fila cheia dos outros nao pode deixar ele sem oferta. */
+export function podeEntrar(para: BuscaShopee["para"], naFila: { geral: number; nicho: number }): boolean {
+  if (para === "nicho") return naFila.nicho < MAX_NA_FILA;
+  if (para === "pedida") return Math.min(naFila.geral, naFila.nicho) < MAX_NA_FILA;
+  return naFila.geral < MAX_NA_FILA;
+}

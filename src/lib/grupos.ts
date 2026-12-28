@@ -14,7 +14,7 @@ import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 import { guardarBotAntigo, lerRegrasTelegram } from "./telegram";
 import { detectarLoja, ehLojaOficial, linkDeLojaOficial, type LojaOficial } from "./afiliado";
 import { formatarMensagemOferta } from "./parser";
-import { selecionarFilaComDiversidade, type OfertaFilaDiversa } from "./diversidade-lojas";
+import { ENVIOS_QUE_CONTAM, selecionarFilaComDiversidade, seriaDemais, type OfertaFilaDiversa } from "./diversidade-lojas";
 
 /** manual: a fila do grupo enche sozinha e voce manda. auto: manda sozinho no ritmo do grupo. */
 export type ModoGrupo = "manual" | "auto";
@@ -908,16 +908,15 @@ export function esteiraDoGrupo(jid: string, limite = 200) {
     const porOferta = new Map(bruta.map((i) => [i.oferta_id, i]));
     const frente = (db.prepare("SELECT oferta_id FROM grupo_esteira WHERE jid = ? AND status = 'fila' AND na_frente != '' ORDER BY na_frente").all(jid) as Array<{ oferta_id: string }>).map((l) => l.oferta_id);
     const notaDe = abrirNotas();
-    const comNota: OfertaFilaDiversa[] = bruta.filter((i) => !frente.includes(i.oferta_id)).map((i) => ({
+    const comNota: OfertaFilaDiversa[] = [...frente.map((id) => porOferta.get(id)).filter((i): i is ItemEsteira => Boolean(i)), ...bruta.filter((i) => !frente.includes(i.oferta_id))].map((i) => ({
+      vez: frente.includes(i.oferta_id) ? 0 : 1,
       oferta_id: i.oferta_id,
       loja: i.loja,
       criado_em: i.criado_em,
       nota: notaDe({ ...i, id: i.oferta_id }).nota,
     }));
-    const ordem = ehDestinoRede(jid)
-      ? comNota.map((i) => i.oferta_id)
-      : selecionarFilaComDiversidade(comNota, enviadosHojePorLoja(jid), comNota.length);
-    return [...frente, ...ordem]
+    if (ehDestinoRede(jid)) comNota.sort((a, b) => a.vez! - b.vez! || (a.vez ? b.nota - a.nota : 0));
+    return selecionarFilaComDiversidade(comNota, ultimosEnvios(jid).lojas, comNota.length, ehDestinoRede(jid))
       .map((id) => porOferta.get(id))
       .filter((i): i is ItemEsteira => Boolean(i))
       .slice(0, limite);
@@ -1034,18 +1033,19 @@ const foraAs = (lojas: string[]) => (lojas.length ? ` AND o.loja NOT IN (${lojas
 /** Quanto a oferta espera a opiniao da IA. Passou disso, ela esta fora do ar e vale a nota do painel. */
 const ESPERA_DA_IA = 10 * 60_000;
 
-/** Quantas ofertas de cada loja ja saíram hoje neste destino (grupo ou canal). */
-function enviadosHojePorLoja(jid: string): Record<string, number> {
-  const enviados = getDbGrupos()
+/** As lojas dos ultimos envios deste destino, da mais antiga para a mais nova, e quando saiu o ultimo. */
+function ultimosEnvios(jid: string): { lojas: string[]; em: number } {
+  const linhas = getDbGrupos()
     .prepare(
-      `SELECT o.loja, COUNT(*) AS total
-       FROM envios e JOIN ofertas o ON o.id = e.oferta_id
-       WHERE e.destino = ? AND e.status IN ('enviado', 'simulado') AND e.criado_em >= ?
-       GROUP BY o.loja`
+      `SELECT COALESCE(o.loja, '') AS loja, e.criado_em FROM envios e LEFT JOIN ofertas o ON o.id = e.oferta_id
+       WHERE e.destino = ? AND e.status IN ('enviado', 'simulado') ORDER BY e.criado_em DESC LIMIT ${ENVIOS_QUE_CONTAM}`
     )
-    .all(jid, inicioDoDiaISO()) as unknown as Array<{ loja: string; total: number }>;
-  return Object.fromEntries(enviados.map((r) => [r.loja, Number(r.total) || 0]));
+    .all(jid) as Array<{ loja: string; criado_em: string }>;
+  return { lojas: linhas.map((l) => l.loja).reverse(), em: Date.parse(linhas[0]?.criado_em || "") || 0 };
 }
+
+/** So sobrou a loja das duas ultimas: espera outra chegar por ate tantos intervalos do grupo, para ele nao ficar mudo. */
+const ESPERA_OUTRA_LOJA = 3;
 
 /**
  * As proximas da fila. A que ja falhou aqui vai para o fim: ela nao pode prender as outras. Nas redes, e quando a IA escolhe,
@@ -1065,31 +1065,14 @@ function proximasDaFila(jid: string, desde: string, quantas: number, seguras: st
     )
     .all(jid, desde, ...seguras) as unknown as Array<OfertaComNota & { criado_em: string; falhas: number; na_frente: string }>;
   const notaDe = abrirNotas();
-  const frente = fila.filter((o) => o.na_frente && !o.falhas).sort((a, b) => a.na_frente.localeCompare(b.na_frente)).map((o) => o.id);
-  if (!pelaNota) {
-    // As que ja falharam ficam de fora da intercalacao (nao podem furar fila de novo) e saem por ultimo, na ordem antiga
-    const semFalha = fila.filter((o) => !o.falhas && !o.na_frente);
-    const comFalha = fila.filter((o) => o.falhas);
-    const comNota: OfertaFilaDiversa[] = semFalha.map((o) => ({
-      oferta_id: o.id,
-      loja: o.loja,
-      criado_em: o.criado_em,
-      nota: notaDe(o).nota,
-    }));
-    // Todas concorrem, e nao so as mais novas: senao a boa espera ate vencer
-    const intercaladas = [...frente, ...selecionarFilaComDiversidade(comNota, enviadosHojePorLoja(jid), quantas)];
-    if (intercaladas.length >= quantas) return intercaladas.slice(0, quantas);
-    return [...intercaladas, ...comFalha.map((o) => o.id)].slice(0, quantas);
-  }
   const semIa = !iaLigada();
   const cansou = new Date(Date.now() - ESPERA_DA_IA).toISOString();
-  const resto = fila
-    .filter((o) => !o.na_frente || o.falhas)
-    .map((o) => ({ ...o, ...notaDe(o) }))
-    .filter((o) => !escolhe || (o.nota >= corte && (o.destinos ? o.destinos.includes(jid) : semIa || o.criado_em < cansou)))
-    .sort((a, b) => a.falhas - b.falhas || b.nota - a.nota || b.criado_em.localeCompare(a.criado_em))
-    .map((o) => o.id);
-  return [...frente, ...resto].slice(0, quantas);
+  const comNota = fila
+    .map((o) => ({ ...o, ...notaDe(o), oferta_id: o.id, vez: (o.falhas ? 2 : o.na_frente ? 0 : 1) as 0 | 1 | 2 }))
+    .filter((o) => !escolhe || o.vez === 0 || (o.nota >= corte && (o.destinos ? o.destinos.includes(jid) : semIa || o.criado_em < cansou)))
+    .sort((a, b) => a.vez - b.vez || a.falhas - b.falhas || a.na_frente.localeCompare(b.na_frente) || (pelaNota ? b.nota - a.nota : 0) || b.criado_em.localeCompare(a.criado_em));
+  // Todas concorrem, e nao so as mais novas: senao a boa espera ate vencer
+  return selecionarFilaComDiversidade(comNota, ultimosEnvios(jid).lojas, quantas, pelaNota);
 }
 
 /** Manda agora: uma oferta especifica ou as proximas N da fila do grupo. */
@@ -1111,10 +1094,26 @@ export async function enviarDoGrupo(
   let enviadas = 0;
   let esperando = false;
   let detalhe = ids.length ? "" : "A fila desse grupo está vazia.";
+  const ultimos = ultimosEnvios(jid);
+  const lojaDe = db.prepare("SELECT loja FROM ofertas WHERE id = ?");
+  // Grupo de uma loja so nao tem o que intercalar
+  const intercala = Boolean(opcoes.sozinho) && !opcoes.ofertaId && g.lojas.length !== 1;
+  const cansouDeEsperar = Date.now() - ultimos.em >= ESPERA_OUTRA_LOJA * g.intervalo_envio_min * 60_000;
   for (const id of ids) {
     if (enviadas >= quantidade) break;
+    const loja = (lojaDe.get(id) as { loja: string } | undefined)?.loja || "";
+    if (intercala && seriaDemais(loja, ultimos.lojas) && (enviadas || !cansouDeEsperar)) {
+      if (!enviadas) {
+        esperando = true;
+        detalhe = "Esperando oferta de outra loja, para não mandar várias seguidas da mesma";
+      }
+      continue;
+    }
     const r = await enviarUma(g, id, Boolean(opcoes.sozinho));
-    if (r.ok) enviadas++;
+    if (r.ok) {
+      enviadas++;
+      ultimos.lojas.push(loja);
+    }
     detalhe = r.detalhe;
     if (r.parar) {
       esperando = Boolean(r.esperando);

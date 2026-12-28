@@ -1,7 +1,7 @@
 // Rode com: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buscasDaRodada, consultaDasBuscas, misturar, recusouABusca, valeAPena } from "../src/lib/shopee-busca.ts";
+import { buscasDaRodada, consultaDasBuscas, misturar, podeEntrar, recusouABusca, valeAPena } from "../src/lib/shopee-busca.ts";
 
 test("cada rodada busca coisa diferente e nao se repete por dias", () => {
   const vistas = new Set();
@@ -43,4 +43,12 @@ test("so pergunta uma por uma quando o erro e de alguma busca", () => {
 
 test("o que o agente pediu entra em toda rodada", () => {
   for (const v of [0, 7, 90]) assert.equal(buscasDaRodada(v, [], ["cama elastica"]).at(-1).palavra, "cama elastica");
+});
+
+test("fila cheia dos grupos gerais nao deixa o grupo de nicho sem oferta", () => {
+  const cheia = { geral: 15, nicho: 0 };
+  assert.equal(podeEntrar(undefined, cheia), false);
+  assert.equal(podeEntrar("nicho", cheia), true);
+  assert.equal(podeEntrar("pedida", cheia), true);
+  assert.equal(podeEntrar("nicho", { geral: 0, nicho: 15 }), false);
 });
